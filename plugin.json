@@ -1,0 +1,13 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "codex-history",
+  "displayName": "Codex 会话历史",
+  "version": "0.3.0",
+  "description": "按项目与 Git worktree 搜索、浏览本机 Codex 会话，支持自动检测最新记忆与会话更新，并在同步中心批量勾选后一键同步到 Antigravity 记忆规则或当前对话。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "检查本机 Codex 是否有最新记忆或会话更新，并帮我一键同步到 Antigravity。",
+    "查一下当前项目最近的 Codex 会话，核对当前代码变更并接续上次进度。",
+    "打开 Codex 会话浏览器，搜索某个报错或功能讨论并批量同步需要的内容。"
+  ]
+}

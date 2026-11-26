@@ -1,0 +1,15 @@
+{
+  "name": "codex-history-antigravity",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:ui": "node ui/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "install:global": "node scripts/install-global.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "esbuild": "^0.28.2"
+  }
+}

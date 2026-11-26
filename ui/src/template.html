@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codex History</title>
+  <!-- __STYLES__ -->
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="toolbar">
+      <div class="toolbar-row">
+        <div class="brand">
+          <span class="brand-title">Codex 会话浏览器</span>
+          <span id="status-badge" class="status-badge">就绪</span>
+        </div>
+        <div class="toolbar-actions">
+          <button id="sync-center-btn" class="btn btn-secondary" type="button">
+            <span>同步中心</span>
+            <span id="sync-badge" class="count-badge hidden">0</span>
+          </button>
+          <label class="checkbox-label">
+            <input type="checkbox" id="archived-toggle" />
+            <span>含归档</span>
+          </label>
+          <button id="refresh-btn" class="btn btn-secondary" type="button">刷新</button>
+        </div>
+      </div>
+      <div class="toolbar-row controls-row">
+        <select id="workspace-select" class="input select-input" aria-label="选择项目">
+          <option value="">全部最近项目</option>
+        </select>
+        <form id="search-form" class="search-form">
+          <input id="search-input" class="input search-input" type="search" placeholder="搜索标题、对话内容、改动文件或命令..." />
+          <button id="search-btn" class="btn btn-primary" type="submit">搜索</button>
+          <button id="clear-search-btn" class="btn btn-ghost hidden" type="button">清空</button>
+        </form>
+      </div>
+    </header>
+
+    <div id="update-banner" class="update-banner hidden" role="region" aria-label="更新提醒">
+      <div id="update-banner-text" class="update-banner-text"></div>
+      <div class="update-banner-actions">
+        <button id="open-batch-sync-btn" class="btn btn-secondary btn-sm" type="button">批量选择同步</button>
+        <button id="quick-sync-all-btn" class="btn btn-primary btn-sm" type="button">一键同步全部</button>
+        <button id="dismiss-update-banner-btn" class="btn btn-ghost btn-sm" type="button" aria-label="关闭提醒">×</button>
+      </div>
+    </div>
+
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <main class="workspace-grid">
+      <section id="list-pane" class="pane list-pane" aria-label="会话列表">
+        <div class="pane-header">
+          <span id="list-summary" class="muted">等待加载...</span>
+        </div>
+        <div id="session-list" class="session-list"></div>
+        <div id="list-footer" class="pane-footer hidden">
+          <button id="load-more-sessions-btn" class="btn btn-secondary btn-full" type="button">加载更多会话</button>
+        </div>
+      </section>
+
+      <section id="detail-pane" class="pane detail-pane" aria-label="会话详情">
+        <div id="detail-empty" class="empty-state">
+          <p class="empty-title">选择一个 Codex 会话</p>
+          <p class="empty-desc">点击左侧历史会话，即可查看对话轮次、修改的文件、执行命令，并一键同步记忆或发送给 Antigravity 续写。</p>
+        </div>
+
+        <div id="detail-view" class="detail-view hidden">
+          <div class="detail-header">
+            <div class="detail-title-row">
+              <button id="back-to-list-btn" class="btn btn-ghost mobile-only" type="button">← 返回列表</button>
+              <h2 id="detail-title" class="detail-title"></h2>
+            </div>
+            <div id="detail-meta" class="detail-meta"></div>
+            <div class="detail-controls">
+              <label class="checkbox-label">
+                <input type="checkbox" id="actions-toggle" checked />
+                <span>显示改动与命令</span>
+              </label>
+              <div class="handoff-buttons">
+                <button id="sync-current-session-btn" class="btn btn-secondary" type="button">同步此会话</button>
+                <button id="attach-context-btn" class="btn btn-secondary hidden" type="button">附加上下文</button>
+                <button id="clear-context-btn" class="btn btn-ghost hidden" type="button">清除上下文</button>
+                <button id="continue-chat-btn" class="btn btn-primary hidden" type="button">发送给 Antigravity 续写</button>
+                <button id="copy-handoff-btn" class="btn btn-secondary" type="button">复制交接提示</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="detail-summary" class="summary-bar hidden"></div>
+          <div id="turns-container" class="turns-container"></div>
+
+          <div id="detail-footer" class="pane-footer hidden">
+            <button id="load-older-turns-btn" class="btn btn-secondary btn-full" type="button">加载更早对话</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="sync-modal" class="sync-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="批量同步 Codex 记忆与会话">
+      <div class="sync-modal">
+        <div class="sync-modal-header">
+          <div>
+            <h3 class="sync-modal-title">批量同步 Codex 记忆与会话</h3>
+            <p id="sync-modal-subtitle" class="muted"></p>
+          </div>
+          <button id="close-sync-btn" class="btn btn-ghost btn-sm" type="button" aria-label="关闭同步面板">✕</button>
+        </div>
+
+        <div class="sync-modal-controls">
+          <div id="sync-filter-tabs" class="filter-tabs">
+            <button type="button" class="tab-btn active" data-filter="updates">全部更新</button>
+            <button type="button" class="tab-btn" data-filter="memory">记忆 (Memories)</button>
+            <button type="button" class="tab-btn" data-filter="session">会话 (Sessions)</button>
+            <button type="button" class="tab-btn" data-filter="synced">已同步</button>
+          </div>
+          <div class="batch-select-bar">
+            <button id="sel-all-updates-btn" class="btn btn-ghost btn-sm" type="button">全选最新</button>
+            <button id="sel-memories-btn" class="btn btn-ghost btn-sm" type="button">仅选记忆</button>
+            <button id="sel-sessions-btn" class="btn btn-ghost btn-sm" type="button">仅选会话</button>
+            <button id="sel-none-btn" class="btn btn-ghost btn-sm" type="button">全不选</button>
+            <span id="sync-selected-count" class="muted">已选 0 项</span>
+          </div>
+        </div>
+
+        <div id="sync-items-list" class="sync-items-list"></div>
+
+        <div class="sync-options-box">
+          <div class="sync-option-row">
+            <label for="sync-detail-select" class="muted">会话同步深度</label>
+            <select id="sync-detail-select" class="input select-compact">
+              <option value="summary">会话摘要 + 改动（推荐）</option>
+              <option value="full">详细对话 12 轮 + 改动</option>
+            </select>
+          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" id="sync-global-rule" checked />
+            <span>同步到 Antigravity 全局记忆规则 (rules/AGENTS.md)</span>
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="sync-workspace-rule" />
+            <span>写入项目规则 (.agents/rules/codex-history-memory.md)</span>
+          </label>
+          <label id="sync-attach-context-wrap" class="checkbox-label hidden">
+            <input type="checkbox" id="sync-attach-context" checked />
+            <span>同步后附加上下文到当前对话</span>
+          </label>
+        </div>
+
+        <div class="sync-modal-footer">
+          <span id="sync-panel-hint" class="muted"></span>
+          <div class="sync-footer-actions">
+            <button id="cancel-sync-btn" class="btn btn-secondary" type="button">取消</button>
+            <button id="run-batch-sync-btn" class="btn btn-primary" type="button">一键同步已选 (0 项)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- __SCRIPT__ -->
+</body>
+</html>
