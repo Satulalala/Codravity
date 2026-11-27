@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { isMainModule } from '../server.mjs';
 import {
   buildWorkspaceMatcher,
   findNearbyWorkspaces,
@@ -64,15 +61,4 @@ test('findNearbyWorkspaces discovers subdir, parent, and same-basename workspace
     [parentDir, 'parent'],
     [sameBasename, 'same_name'],
   ]);
-});
-
-test('isMainModule handles resolved paths and Windows casing cleanly', () => {
-  const serverPath = path.resolve('server.mjs');
-  const url = pathToFileURL(serverPath).href;
-  assert.equal(isMainModule(url, serverPath), true);
-  assert.equal(isMainModule(url, ''), false);
-  if (process.platform === 'win32') {
-    const toggledCase = serverPath[0].toLowerCase() + serverPath.slice(1);
-    assert.equal(isMainModule(url, toggledCase), true);
-  }
 });

@@ -1,76 +1,84 @@
-# Codex 会话历史 · Antigravity 插件
+# Codravity
 
-在 Antigravity 中搜索、浏览、自动检测更新并一键同步本机 Codex 记忆与会话历史，支持交互式会话浏览器（MCP App）、持久化归档、Antigravity 记忆规则同步以及基于当前 Git 工作区的交接核验。
+> **The bridge between Codex and Antigravity.**
 
-## 安装与同步
+[简体中文](./README.zh-CN.md) · [Latest Release](https://github.com/Satulalala/codex-history-antigravity/releases/latest)
 
-需要 Node.js 22 或更新版本，以及支持 `thread/turns/list` 的 Codex CLI。
+**Codravity** is a local-first Windows desktop application (`Codravity.exe`) that bridges **Codex** and **Antigravity**. It attributes workspace changes to the Agent that created them, previews and writes structured bidirectional handoff files (`.agent-sync/handoff.md`), detects cross-worktree branch drift, and sets up standalone Antigravity lifecycle hooks plus the Codex `agent-sync` skill with zero cloud upload.
 
-### 方式一：一键安装/同步为全局插件（推荐）
+---
 
-首次或修改源码后，在本目录运行：
+## Download & Release
 
-```powershell
-npm install
-npm run build:ui
-npm run install:global
-```
+Download the latest prebuilt Windows binaries from [GitHub Releases](https://github.com/Satulalala/codex-history-antigravity/releases/latest):
 
-脚本会将运行时文件同步到 `~/.gemini/config/plugins/codex-history/`（不含 `node_modules` 与测试文件，且会保留已同步的 `rules/AGENTS.md`），执行 stdio 自检，并在当前处于 Antigravity 环境时尝试刷新 MCP 服务 `codex-history_sessions`。
+- `Codravity-0.5.0-win-x64-portable.exe` — Single-file portable Windows executable
+- `Codravity-0.5.0-win-x64.zip` — Unpacked desktop archive (`Codravity.exe`)
+- `SHA256SUMS.txt` — SHA-256 checksums for release verification
 
-### 方式二：安装为项目内插件或仅接 MCP
+Double-click to launch, then open **设置 → 账号与连接 → 一键配置 / 修复 Hooks & Skill** (or run `npm run install:integrations` from source).
 
-- **项目插件**：将构建后的运行时文件放入目标项目的 `.agents/plugins/codex-history/`。
-- **仅接 MCP 服务**：在 Antigravity 的 **Customizations → Installed → MCP Servers** 中加入：
+---
 
-```json
-{
-  "mcpServers": {
-    "codex-history": {
-      "command": "node",
-      "args": ["/path/to/codex-history-antigravity/server.mjs"]
-    }
-  }
-}
-```
+## Interface & Capabilities
 
-## 图形界面（MCP App）与一键批量同步
+### Workbench (工作台)
 
-插件通过 `open_codex_history` 工具提供 `ui://codex-history/app.html` 交互界面，并注册了右侧辅助面板（`aux_pane`）与全局侧栏（`global`）入口（标题 **Codex History**）：
+A calm, low-density 3-column bridge designed around active handoffs:
 
-- **自动更新检测**：每次打开面板或点击「刷新」时自动比对本机 `$CODEX_HOME/memories`（`memory_summary.md`、`MEMORY.md`、`rollout_summaries/*.md`）与最近 Codex 会话；发现新记录或有更新的记录时，顶部立即弹出提醒条（**「批量选择同步」** / **「一键同步全部」**）。
-- **同步中心（批量勾选）**：支持按「全部更新」「记忆」「会话」「已同步」筛选，提供「全选最新」「仅选记忆」「仅选会话」「全不选」批量操作；可选同步深度（摘要 / 详细 12 轮）和同步目标：
-  - 持久化归档到插件数据目录（`${PLUGIN_DATA}/sync-state.json`、`memories/`、`sessions/`、`synced-index.md`）；
-  - 写入 Antigravity 插件全局记忆规则 `rules/AGENTS.md`（自动控制在 20 KB UTF-8 以内，符合 Antigravity 24 KB 规则上限）；
-  - 可选写入对应项目目录的 `.agents/rules/codex-history-memory.md`；
-  - 在对话内视图中可选同步后立即附加上下文到当前对话。
-- **会话浏览与续写**：支持按项目筛选、关键词搜索、预览轮次与改动/命令摘要、单轮展开、点击文件芯片在侧栏预览，以及一键「同步此会话」或「发送给 Antigravity 续写」。
+- **Left — Antigravity Recent Sessions**: Instant search across recent Antigravity conversations with workspace, file count, and timestamp metadata.
+- **Center — Sync Bridge**:
+  - Clickable `Antigravity ⇄ Codex` direction switcher and attributed Git change-group selector.
+  - Collapsible changed-files list (showing 4 files by default) + optional handoff note box.
+  - Cross-worktree branch/file drift warning before syncing to sibling Git worktrees.
+  - Atomic `.agent-sync/handoff.md` + `.agent-sync/state.json` writer (SHA-256 deduplicated) and optional Antigravity rule bridge (`.agents/rules/codravity-handoff.md`).
+  - Secondary tabs for **交接预览**, **同步历史**, and **变更依据**.
+- **Right — Codex Recent Sessions**: Symmetric recent thread list with instant search and on-demand turn detail loading via local `codex.exe app-server --listen stdio://`.
 
-## MCP 工具列表
+### Settings (设置)
 
-- `list_codex_sessions`（只读）：列出项目最近会话，默认自动包含同仓库 Git worktree，支持 `includeSubdirs` 与 `nearbyWorkspaces` 相近目录提示。
-- `read_codex_session`（只读）：读取会话最近轮次，设置 `includeActions: true` 可提取改动文件列表、命令状态/失败输出与整体 `summary`。
-- `read_codex_turn`（只读）：按 `turnId` 精确读取单轮完整内容与文件 diff，支持 `charOffset` / `maxChars` 分页。
-- `search_codex_sessions`（只读）：跨标题、对话内容、改动文件与执行命令进行关键词搜索。
-- `list_recent_codex_projects`（只读）：跨项目按最近更新时间汇总 Codex 活跃项目（支持 `sinceDays`）。
-- `open_codex_history`（只读）：打开交互式 Codex 会话浏览器 UI，同时返回最新更新检测结果 `updateStatus`。
-- `check_codex_updates`（只读）：检测本地 Codex 记忆与近期会话中新增或有更新的条目。
-- `sync_codex_records`（幂等写入）：批量同步指定条目或全部更新条目到本地归档、全局规则及可选项目规则。
-- `read_synced_codex_memory`（只读）：查看已同步的索引记录或读取指定 `key` 的同步归档全文。
+- **账号与连接**: Read-only inspection of local Codex CLI profile (masked email by default, plan, auth mode, default model & reasoning effort from `~/.codex/config.toml`, CLI version, `agent-sync` Skill status) and Antigravity hook telemetry (`~/.gemini/config/hooks.json`, discovered projects, local conversations, captured hook events). Never exposes raw tokens or API keys.
+- **个性化与外观**: Persisted **Light / Dark / System** themes, **Comfortable / Compact** density, per-column session limit (`10` / `15` / `20` / `30`), and email masking toggle.
+- **同步与工作区**: Persisted toggles for auto-updating Antigravity rules, skipping duplicate change fingerprints, auto-copying handoff prompts after sync, plus pinned workspace management and `~/.codravity` data folder access.
 
-## 环境变量与参数
+---
 
-- `CODEX_HISTORY_WORKSPACE`：可选，将服务严格锁定到单个项目绝对路径。
-- `CODEX_HISTORY_CODEX_BIN`：可选，手动指定 `codex` 可执行文件路径。
-- `CODEX_HISTORY_DATA_DIR` / `--data-dir=<path>`：可选，自定义持久化同步数据目录（默认 `~/.gemini/antigravity/plugin_data/codex-history`）。
-- `CODEX_HISTORY_PLUGIN_ROOT` / `--plugin-root=<path>`：可选，自定义插件根目录（用于写入 `rules/AGENTS.md`）。
-- `CODEX_HISTORY_CODEX_HOME`：可选，覆盖 Codex 数据目录（默认读 `CODEX_HOME` 或 `~/.codex`）。
-- `CODEX_HISTORY_IDLE_MS`：可选，Codex App Server 子进程空闲自动回收毫秒数（默认 `300000`，设为 `0` 禁用）。
-- `CODEX_HISTORY_REQUEST_TIMEOUT_MS`：可选，单次请求超时毫秒数（默认 `30000`）。
-- `CODEX_HISTORY_APP_HTML`：可选，自定义 UI HTML 文件路径（便于调试）。
+## Build & Run from Source
 
-## 验证
+Requires **Windows**, **Node.js >= 22**, **Git**, and local **Codex CLI** (zero external runtime dependencies at root):
 
 ```powershell
+# Run unit tests
 npm test
+
+# Install standalone Antigravity hooks & Codex agent-sync skill
+npm run install:integrations
+
+# Launch Electron desktop app in development
+npm run desktop
+
+# Build Windows executables (portable .exe + win-unpacked)
+npm --prefix desktop install
+npm run build:exe
+
+# Build full Release bundle (.exe + .zip + SHA256SUMS.txt)
+npm run build:release
 ```
+
+---
+
+## Local Data & Integration Paths
+
+- **Codravity Data Directory**: `~/.codravity` (override with `CODRAVITY_DATA_DIR`)
+  - `settings.json` — persisted appearance & sync preferences
+  - `antigravity-events.jsonl` — events logged by standalone `PostToolUse` / `Stop` hooks
+  - `console-projects.json` — manually pinned workspaces
+- **Antigravity Hooks**: `~/.gemini/config/hooks.json` (`codravity-tracker`) -> `node ./scripts/codravity-hook.mjs`
+- **Codex Skill**: `~/.agents/skills/agent-sync/SKILL.md`
+- **Workspace Artifacts**: `<workspace>/.agent-sync/handoff.md`, `<workspace>/.agent-sync/state.json`, and `<workspace>/.agents/rules/codravity-handoff.md` (automatically ignored during Git attribution so syncing never loops).
+
+---
+
+## License
+
+[MIT](./LICENSE)

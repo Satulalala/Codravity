@@ -1,15 +1,21 @@
 {
-  "name": "codex-history-antigravity",
-  "version": "0.3.0",
+  "name": "codravity",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "build:ui": "node ui/build.mjs",
-    "test": "node --test test/*.test.mjs",
-    "install:global": "node scripts/install-global.mjs"
+  "description": "Codex 和 Antigravity 的桥梁 / The bridge between Codex and Antigravity.",
+  "license": "MIT",
+  "homepage": "https://github.com/Satulalala/codex-history-antigravity",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Satulalala/codex-history-antigravity.git"
   },
-  "devDependencies": {
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
-    "esbuild": "^0.28.2"
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "install:integrations": "node scripts/install-integrations.mjs",
+    "install:codex-skill": "node scripts/install-codex-skill.mjs",
+    "desktop": "npm --prefix desktop start",
+    "build:exe": "npm --prefix desktop run build:exe",
+    "build:release": "node scripts/package-release.mjs"
   }
 }

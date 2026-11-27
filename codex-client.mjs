@@ -20,17 +20,38 @@ function parseNonNegativeInt(value, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-export function codexCommand() {
-  if (process.env.CODEX_HISTORY_CODEX_BIN) return [process.env.CODEX_HISTORY_CODEX_BIN];
-  if (process.platform !== 'win32') return ['codex'];
+export function codexCommand(options = {}) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const exists = options.existsSyncFn ?? existsSync;
 
-  const directories = (process.env.PATH ?? '').split(path.delimiter).map(directory => directory.replace(/^"|"$/g, ''));
+  if (env.CODRAVITY_CODEX_BIN || env.CODEX_HISTORY_CODEX_BIN) {
+    return [env.CODRAVITY_CODEX_BIN || env.CODEX_HISTORY_CODEX_BIN];
+  }
+  if (platform !== 'win32') return ['codex'];
+
+  const targetTriple = arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+  const platformPkg = arch === 'arm64' ? 'codex-win32-arm64' : 'codex-win32-x64';
+
+  const directories = (env.PATH ?? '').split(path.delimiter).map(directory => directory.replace(/^"|"$/g, ''));
   for (const directory of directories.filter(dir => path.isAbsolute(dir))) {
     const executable = path.join(directory, 'codex.exe');
-    if (existsSync(executable)) return [executable];
-    if (!existsSync(path.join(directory, 'codex.cmd'))) continue;
+    if (exists(executable)) return [executable];
+    if (!exists(path.join(directory, 'codex.cmd'))) continue;
+
+    // Prefer native vendor codex.exe directly so spawning with windowsHide: true avoids a visible console popup.
+    const nativeCandidates = [
+      path.join(directory, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', platformPkg, 'vendor', targetTriple, 'bin', 'codex.exe'),
+      path.join(directory, 'node_modules', '@openai', platformPkg, 'vendor', targetTriple, 'bin', 'codex.exe'),
+      path.join(directory, 'node_modules', '@openai', 'codex', 'vendor', targetTriple, 'bin', 'codex.exe'),
+    ];
+    for (const candidate of nativeCandidates) {
+      if (exists(candidate)) return [candidate];
+    }
+
     const npmEntry = path.join(directory, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
-    if (existsSync(npmEntry)) return [process.execPath, npmEntry];
+    if (exists(npmEntry)) return [process.execPath, npmEntry];
   }
   return ['codex.exe'];
 }
@@ -41,12 +62,23 @@ export function connectCodex(options = {}) {
     ? (Array.isArray(options.command) ? options.command : [options.command])
     : [...codexCommand(), 'app-server', '--listen', 'stdio://'];
   const [executable, ...spawnArgs] = resolvedCommand;
-  const requestTimeoutMs = options.requestTimeoutMs ?? parsePositiveInt(process.env.CODEX_HISTORY_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS);
-  const idleTimeoutMs = options.idleTimeoutMs ?? parseNonNegativeInt(process.env.CODEX_HISTORY_IDLE_MS, DEFAULT_IDLE_TIMEOUT_MS);
+  const requestTimeoutMs = options.requestTimeoutMs ?? parsePositiveInt(
+    process.env.CODRAVITY_REQUEST_TIMEOUT_MS || process.env.CODEX_HISTORY_REQUEST_TIMEOUT_MS,
+    DEFAULT_REQUEST_TIMEOUT_MS,
+  );
+  const idleTimeoutMs = options.idleTimeoutMs ?? parseNonNegativeInt(
+    process.env.CODRAVITY_IDLE_MS || process.env.CODEX_HISTORY_IDLE_MS,
+    DEFAULT_IDLE_TIMEOUT_MS,
+  );
+
+  const spawnEnv = process.versions?.electron && executable === process.execPath
+    ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    : process.env;
 
   const child = spawnFn(executable, spawnArgs, {
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
+    env: spawnEnv,
   });
 
   const pending = new Map();
@@ -131,7 +163,7 @@ export function connectCodex(options = {}) {
   stderrLines?.on('line', pushStderr);
   child.stderr?.on('error', () => {});
   child.on('error', error => {
-    close(new Error(`Could not start Codex (${error.code || 'process error'}). Set CODEX_HISTORY_CODEX_BIN to the executable path.${formatStderr()}`));
+    close(new Error(`Could not start Codex (${error.code || 'process error'}). Set CODRAVITY_CODEX_BIN to the executable path.${formatStderr()}`));
   });
   child.on('close', code => {
     close(new Error(`Codex App Server exited (${code ?? 'signal'}).${formatStderr()}`));
@@ -166,7 +198,7 @@ export function connectCodex(options = {}) {
   });
 
   const ready = request('initialize', {
-    clientInfo: { name: 'codex_history_antigravity', title: 'Codex History for Antigravity', version: '0.2.0' },
+    clientInfo: { name: 'codravity', title: 'Codravity', version: '0.5.0' },
   }).then(() => {
     send({ method: 'initialized' });
     scheduleIdleTimer();

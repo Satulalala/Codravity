@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-density="comfortable">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codravity · Codex 和 Antigravity 的桥梁</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation Bar -->
+    <header class="app-nav">
+      <div class="brand-lockup">
+        <div class="brand-badge" aria-hidden="true">⇄</div>
+        <div class="brand-text">
+          <span class="brand-name">Codravity</span>
+          <span class="brand-tag">Codex 和 Antigravity 的桥梁</span>
+        </div>
+      </div>
+
+      <nav class="nav-segmented" aria-label="主导航">
+        <button type="button" class="nav-tab active" data-view="workbench">工作台</button>
+        <button type="button" class="nav-tab" data-view="settings">设置</button>
+      </nav>
+
+      <div class="nav-utilities">
+        <button id="nav-status-pill" class="status-pill" type="button" title="查看账号与连接状态">
+          <span class="status-dot"></span>
+          <span id="nav-status-label">检测中...</span>
+        </button>
+        <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">刷新</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- View 1: Workbench -->
+    <main id="view-workbench" class="view-container active">
+      <div id="setup-nudge" class="setup-nudge hidden">
+        <span>部分本地集成尚未就绪（Antigravity Hook 或 Codex Skill），配置后即可自动记录与交接会话。</span>
+        <div class="nudge-actions">
+          <button id="nudge-quick-install-btn" class="btn btn-primary btn-sm" type="button">立即一键配置</button>
+          <button id="nudge-open-settings-btn" class="btn btn-ghost btn-sm" type="button">前往设置</button>
+        </div>
+      </div>
+
+      <div class="workbench-toolbar">
+        <div class="toolbar-left">
+          <label for="workspace-filter-select" class="toolbar-label">工作区</label>
+          <select id="workspace-filter-select" class="select-control">
+            <option value="">全部项目</option>
+          </select>
+          <button id="add-project-btn" class="btn btn-ghost btn-sm" type="button">+ 添加项目</button>
+        </div>
+
+        <div class="toolbar-right">
+          <span id="workspace-meta-badge" class="meta-badge hidden"></span>
+          <div id="worktree-bar" class="worktree-bar hidden">
+            <label for="target-worktree-select" class="toolbar-label">交接目标 Worktree</label>
+            <select id="target-worktree-select" class="select-control select-compact"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="bridge-grid">
+        <!-- Left: Antigravity Recent Sessions -->
+        <aside class="session-panel panel-agy">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="agent-dot agent-dot-agy"></span>
+              <span class="panel-title">Antigravity</span>
+              <span class="panel-sub">近期会话</span>
+            </div>
+            <span id="agy-count" class="count-badge">0</span>
+          </div>
+          <div class="panel-search">
+            <input id="agy-search" type="search" class="search-input" placeholder="筛选 Antigravity 会话..." />
+          </div>
+          <div id="agy-sessions-list" class="panel-scroll"></div>
+        </aside>
+
+        <!-- Center: Sync Bridge -->
+        <section class="sync-bridge-panel">
+          <div class="bridge-scroll">
+            <div class="bridge-card">
+              <div class="bridge-endpoints">
+                <div id="endpoint-left-badge" class="endpoint-chip endpoint-agy">Antigravity</div>
+                <button id="direction-switch-btn" class="direction-pill" type="button" title="点击切换同步方向">
+                  <span id="direction-switch-label">Antigravity → Codex</span>
+                  <span class="switch-hint">点击切换</span>
+                </button>
+                <div id="endpoint-right-badge" class="endpoint-chip endpoint-codex">Codex</div>
+              </div>
+
+              <div id="change-groups-bar" class="change-groups-bar hidden"></div>
+
+              <div class="bridge-summary-block">
+                <div class="bridge-title-row">
+                  <h2 id="bridge-source-title" class="bridge-title">选择左侧或右侧任意会话开始同步</h2>
+                </div>
+                <div id="bridge-source-meta" class="bridge-meta">在两侧点击会话，系统会自动加载对应工作区状态与交接预览。</div>
+                <p id="bridge-source-summary" class="bridge-summary hidden"></p>
+              </div>
+
+              <div id="worktree-warning" class="warn-banner hidden"></div>
+
+              <div id="bridge-files-section" class="files-section hidden">
+                <div class="files-header">
+                  <span id="bridge-files-count" class="files-title">关联文件 (0)</span>
+                  <button id="toggle-files-btn" class="btn-link hidden" type="button">展开全部</button>
+                </div>
+                <div id="bridge-files-list" class="files-list"></div>
+              </div>
+
+              <div id="ambiguous-bar" class="ambiguous-bar hidden">
+                <div class="ambiguous-hint">检测到双端或手动改动，请确认同步方向并可选关联最近会话：</div>
+                <div class="ambiguous-grid">
+                  <select id="ambiguous-direction-select" class="select-control">
+                    <option value="antigravity-to-codex">Antigravity → Codex</option>
+                    <option value="codex-to-antigravity">Codex → Antigravity</option>
+                  </select>
+                  <select id="ambiguous-session-select" class="select-control">
+                    <option value="">不绑定会话（仅同步改动文件）</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="note-field">
+                <label for="custom-notes-input" class="field-label">交接备注 / 待办（可选，实时写入预览）</label>
+                <textarea id="custom-notes-input" rows="2" placeholder="例如：已完成登录主流程验证，请继续排查窄屏样式..."></textarea>
+              </div>
+
+              <div class="bridge-actions">
+                <button id="sync-primary-btn" class="btn btn-primary" type="button" disabled>同步到 Codex →</button>
+                <div class="bridge-secondary-actions">
+                  <button id="copy-prompt-btn" class="btn btn-secondary" type="button" disabled>复制交接提示</button>
+                  <button id="open-handoff-btn" class="btn btn-ghost" type="button" disabled>打开 handoff.md</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Secondary Details Card -->
+            <div class="bridge-details-card">
+              <div class="details-tabs" id="detail-tabs">
+                <button type="button" class="detail-tab active" data-tab="preview">交接预览</button>
+                <button type="button" class="detail-tab" data-tab="history">同步历史</button>
+                <button type="button" class="detail-tab" data-tab="evidence">变更依据</button>
+              </div>
+
+              <div id="tab-preview" class="detail-panel active">
+                <pre id="handoff-preview-code" class="preview-code">在左侧（Antigravity）或右侧（Codex）选择一条会话，即可在此预览 `.agent-sync/handoff.md`。</pre>
+              </div>
+
+              <div id="tab-history" class="detail-panel">
+                <div id="history-list" class="details-list"></div>
+              </div>
+
+              <div id="tab-evidence" class="detail-panel">
+                <div id="evidence-list" class="details-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Codex Recent Sessions -->
+        <aside class="session-panel panel-codex">
+          <div class="panel-head">
+            <div class="panel-title-group">
+              <span class="agent-dot agent-dot-codex"></span>
+              <span class="panel-title">Codex</span>
+              <span class="panel-sub">近期会话</span>
+            </div>
+            <span id="codex-count" class="count-badge">0</span>
+          </div>
+          <div class="panel-search">
+            <input id="codex-search" type="search" class="search-input" placeholder="筛选 Codex 会话..." />
+          </div>
+          <div id="codex-sessions-list" class="panel-scroll"></div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- View 2: Settings -->
+    <main id="view-settings" class="view-container">
+      <div class="settings-layout">
+        <aside class="settings-nav" aria-label="设置分类">
+          <button type="button" class="settings-nav-item active" data-section="accounts">账号与连接</button>
+          <button type="button" class="settings-nav-item" data-section="appearance">个性化与外观</button>
+          <button type="button" class="settings-nav-item" data-section="sync">同步与工作区</button>
+          <button type="button" class="settings-nav-item" data-section="about">关于 Codravity</button>
+        </aside>
+
+        <section class="settings-content">
+          <!-- Accounts & Connections -->
+          <div id="settings-accounts" class="settings-section active">
+            <div class="section-header">
+              <h2>账号与连接</h2>
+              <p>查看本机 Codex 登录信息、模型偏好与 Antigravity Hook 集成状态（仅本地只读读取，不展示或上传密钥）。</p>
+            </div>
+
+            <div class="account-grid">
+              <div class="card">
+                <div class="card-top">
+                  <div class="card-identity">
+                    <span class="avatar avatar-codex">C</span>
+                    <div>
+                      <div class="card-heading">Codex 账号与 CLI</div>
+                      <div class="card-sub">本地 `~/.codex` 配置与连接状态</div>
+                    </div>
+                  </div>
+                </div>
+                <div id="codex-account-body" class="kv-list"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-top">
+                  <div class="card-identity">
+                    <span class="avatar avatar-agy">A</span>
+                    <div>
+                      <div class="card-heading">Antigravity 本地环境</div>
+                      <div class="card-sub">独立 Hook 追踪与项目发现状态</div>
+                    </div>
+                  </div>
+                </div>
+                <div id="agy-account-body" class="kv-list"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-heading">集成维护</div>
+              <p class="card-sub" style="margin: 4px 0 14px;">无需旧版 MCP 插件，直接写入 `~/.gemini/config/hooks.json` 与 `~/.agents/skills/agent-sync/SKILL.md`。</p>
+              <div class="button-row">
+                <button id="settings-install-integrations-btn" class="btn btn-primary" type="button">一键配置 / 修复 Hooks &amp; Skill</button>
+                <button id="settings-open-hooks-btn" class="btn btn-secondary" type="button">打开 `~/.gemini/config`</button>
+                <button id="settings-refresh-accounts-btn" class="btn btn-ghost" type="button">重新检测</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Appearance & Personalization -->
+          <div id="settings-appearance" class="settings-section">
+            <div class="section-header">
+              <h2>个性化与外观</h2>
+              <p>自定义 Codravity 的界面主题、信息密度与隐私展示方式，修改后立即自动保存。</p>
+            </div>
+
+            <div class="card">
+              <div class="card-heading">主题风格</div>
+              <p class="card-sub" style="margin: 4px 0 12px;">选择浅色、深色或跟随 Windows 系统外观。</p>
+              <div class="theme-cards" id="theme-cards">
+                <button type="button" class="theme-card" data-theme="light">
+                  <span class="theme-swatch swatch-light"></span>
+                  <span>浅色模式</span>
+                </button>
+                <button type="button" class="theme-card" data-theme="dark">
+                  <span class="theme-swatch swatch-dark"></span>
+                  <span>深色模式</span>
+                </button>
+                <button type="button" class="theme-card" data-theme="system">
+                  <span class="theme-swatch swatch-system"></span>
+                  <span>跟随系统</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="card setting-rows">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">界面信息密度</div>
+                  <div class="setting-desc">「舒适」保留更多留白，「紧凑」适合在单屏展示更多会话条目</div>
+                </div>
+                <div class="segmented-sm" id="density-segmented">
+                  <button type="button" class="seg-btn" data-density="comfortable">舒适</button>
+                  <button type="button" class="seg-btn" data-density="compact">紧凑</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">工作台单侧近期会话条数</div>
+                  <div class="setting-desc">控制工作台左右两栏加载的近期会话数量</div>
+                </div>
+                <select id="setting-session-limit" class="select-control select-compact">
+                  <option value="10">10 条</option>
+                  <option value="15">15 条</option>
+                  <option value="20">20 条</option>
+                  <option value="30">30 条</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">账号邮箱脱敏显示</div>
+                  <div class="setting-desc">在设置页隐藏完整邮箱中间字符，方便截图或屏幕共享</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-mask-email" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sync & Workspaces -->
+          <div id="settings-sync" class="settings-section">
+            <div class="section-header">
+              <h2>同步与工作区</h2>
+              <p>配置双向交接写入行为，并管理手动固定的本地项目目录。</p>
+            </div>
+
+            <div class="card setting-rows">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">自动更新 Antigravity 项目规则</div>
+                  <div class="setting-desc">从 Codex 同步给 Antigravity 时同时写入 `.agents/rules/codravity-handoff.md`</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-update-rule" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">跳过重复变更指纹</div>
+                  <div class="setting-desc">同一会话和同一文件指纹已同步过时不重复覆写 `handoff.md`</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-skip-dup" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">同步后自动复制交接提示词</div>
+                  <div class="setting-desc">点击同步并成功生成交接文件后，自动将接手提示词复制到剪贴板</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-auto-copy" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-top">
+                <div>
+                  <div class="card-heading">固定工作区管理</div>
+                  <div class="card-sub">除自动发现的 Antigravity / Codex 项目外，可在此固定常用目录</div>
+                </div>
+                <button id="settings-add-project-btn" class="btn btn-secondary btn-sm" type="button">+ 添加目录</button>
+              </div>
+              <div id="settings-projects-list" class="pinned-list"></div>
+            </div>
+
+            <div class="card setting-rows">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">本地数据存储目录</div>
+                  <div id="settings-data-dir-text" class="setting-desc mono"></div>
+                </div>
+                <div class="button-row">
+                  <button id="settings-open-datadir-btn" class="btn btn-secondary btn-sm" type="button">打开目录</button>
+                  <button id="settings-reset-btn" class="btn btn-ghost btn-sm danger-text" type="button">恢复默认设置</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- About -->
+          <div id="settings-about" class="settings-section">
+            <div class="section-header">
+              <h2>关于 Codravity</h2>
+              <p>专为 Codex 与 Antigravity 协同开发打造的轻量级本地交接桥梁。</p>
+            </div>
+
+            <div class="card about-card">
+              <div class="about-hero">
+                <div class="brand-badge large" aria-hidden="true">⇄</div>
+                <div>
+                  <h3 style="margin: 0 0 4px;">Codravity v0.5.0</h3>
+                  <div class="card-sub">Codex 和 Antigravity 的桥梁 · Local-first Desktop Bridge</div>
+                </div>
+              </div>
+              <div class="about-points">
+                <div class="about-point">
+                  <strong>纯本地运行</strong>
+                  <span>所有会话解析、Git 变更归因与交接文档写入均在本地完成，不上传代码或凭据。</span>
+                </div>
+                <div class="about-point">
+                  <strong>防循环设计</strong>
+                  <span>自动忽略 `.agent-sync/` 与 `.agents/rules/codravity-handoff.md`，防止双向同步互触发。</span>
+                </div>
+                <div class="about-point">
+                  <strong>开源协议</strong>
+                  <span>MIT License · GitHub: Satulalala/codex-history-antigravity</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

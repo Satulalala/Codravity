@@ -1,0 +1,52 @@
+{
+  "name": "codravity-desktop",
+  "productName": "Codravity",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Codex 和 Antigravity 的桥梁 / The bridge between Codex and Antigravity",
+  "author": "Satulalala",
+  "license": "MIT",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "stage": "node scripts/stage-app.mjs",
+    "build:exe": "node scripts/stage-app.mjs && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "com.satulalala.codravity",
+    "productName": "Codravity",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "app": "stage",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "Codravity-${version}-win-${arch}-portable.exe"
+    }
+  }
+}
