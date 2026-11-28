@@ -10,7 +10,7 @@ import { loadSettings, resetSettings, saveSettings } from './settings-store.mjs'
 import { selectTurns, sessionMetadata } from '../turns.mjs';
 import { buildWorkspaceMatcher, normalizeWorkspaceKey, parseWorkspace, resolveGitContext } from '../workspace.mjs';
 import { discoverAntigravityProjects, listAntigravitySessions, readHookEvents } from './antigravity-reader.mjs';
-import { attributeWorkspaceChanges } from './attribution.mjs';
+import { attributeWorkspaceChanges, summarizeWorkspaceBridgeStatus } from './attribution.mjs';
 import { checkCrossWorktreeStatus, createWorkspaceWatcher, inspectWorkspaceChanges } from './git-monitor.mjs';
 import { buildHandoffMarkdown, executeHandoffSync, readHandoffHistory } from './handoff-engine.mjs';
 
@@ -402,6 +402,15 @@ export function createConsoleService(options = {}) {
       lastByDirection: handoff.lastByDirection,
     });
 
+    const workspaceSummary = summarizeWorkspaceBridgeStatus({
+      gitState,
+      attribution,
+      codexSessions,
+      antigravitySessions,
+      hookEvents,
+      handoff,
+    });
+
     return {
       workspace,
       name: path.basename(workspace),
@@ -410,6 +419,7 @@ export function createConsoleService(options = {}) {
       antigravitySessions,
       hookEvents: hookEvents.slice(0, 20),
       attribution,
+      workspaceSummary,
       handoff,
       env: getEnvironmentStatus(),
     };

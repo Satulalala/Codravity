@@ -1,14 +1,24 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell } from 'electron';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConsoleService } from '../core/console-service.mjs';
+import { checkForUpdates, DEFAULT_UPDATE_REPO, downloadReleaseAsset } from '../core/update-checker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+const appVersion = (() => {
+  try {
+    return JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))?.version || '0.6.0';
+  } catch {
+    return '0.6.0';
+  }
+})();
 const smokeScreenshotPath = process.env.CODRAVITY_SMOKE_SCREENSHOT || process.env.AGENT_SYNC_SMOKE_SCREENSHOT || '';
 const smokeVisibleCheck = process.env.CODRAVITY_SMOKE_VISIBLE_CHECK === '1' || process.env.AGENT_SYNC_SMOKE_VISIBLE_CHECK === '1';
 const smokeInitialView = process.env.CODRAVITY_SMOKE_VIEW || 'workbench';
+const smokeInitialSection = process.env.CODRAVITY_SMOKE_SECTION || '';
+const smokeOpenLogModal = process.env.CODRAVITY_SMOKE_MODAL === '1';
 const iconPath = path.join(__dirname, 'assets', 'icon.ico');
 
 function reportStartupError(label, err) {
@@ -58,7 +68,7 @@ function createWindow() {
     minHeight: 680,
     ...(isSmokeShot ? { x: -32000, y: -32000, skipTaskbar: true } : { center: true }),
     title: 'Codravity · Codex 和 Antigravity 的桥梁',
-    backgroundColor: '#f5f7fa',
+    backgroundColor: '#f7f8f9',
     show: isSmokeShot ? true : !smokeVisibleCheck,
     ...(existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
@@ -109,10 +119,14 @@ function createWindow() {
 
 ipcMain.handle('app:info', () => ({
   name: 'Codravity',
-  version: '0.5.0',
+  version: appVersion,
+  repo: DEFAULT_UPDATE_REPO,
   tagline: 'Codex 和 Antigravity 的桥梁',
   dataDir: consoleService.getEnvironmentStatus().paths.dataDir,
   initialView: smokeInitialView,
+  initialSection: smokeInitialSection,
+  openLogModalOnBoot: smokeOpenLogModal,
+  isSmokeMode: Boolean(smokeScreenshotPath || smokeVisibleCheck),
 }));
 ipcMain.handle('settings:get', () => consoleService.getSettings());
 ipcMain.handle('settings:update', (_e, patch) => consoleService.updateSettings(patch));
@@ -138,7 +152,51 @@ ipcMain.handle('sessions:list', (_e, opts) => consoleService.listRecentSessions(
 ipcMain.handle('codex:sessionDetail', (_e, threadId) => consoleService.loadCodexSessionDetail(threadId));
 ipcMain.handle('sync:preview', (_e, payload) => consoleService.previewSync(payload));
 ipcMain.handle('sync:run', (_e, payload) => consoleService.runSync(payload));
+ipcMain.handle('update:check', async (_e, opts = {}) => {
+  const res = await checkForUpdates({ currentVersion: appVersion });
+  if (
+    opts?.notify
+    && res.ok
+    && res.hasUpdate
+    && !smokeScreenshotPath
+    && !smokeVisibleCheck
+    && Notification.isSupported()
+  ) {
+    const settings = consoleService.getSettings();
+    if (settings.dismissedUpdateVersion !== res.latestVersion) {
+      const notif = new Notification({
+        title: `Codravity 发现新版本 v${res.latestVersion}`,
+        body: '点击查看更新日志并下载最新安装包。',
+        ...(existsSync(iconPath) ? { icon: iconPath } : {}),
+      });
+      notif.on('click', () => {
+        ensureWindowVisible(mainWindow);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('update:openModal', res);
+        }
+      });
+      notif.show();
+    }
+  }
+  return res;
+});
+ipcMain.handle('update:download', async (_e, payload = {}) => {
+  const downloadsDir = app.getPath('downloads');
+  const result = await downloadReleaseAsset({
+    downloadUrl: payload.downloadUrl,
+    fileName: payload.fileName,
+    targetDir: downloadsDir,
+  });
+  shell.showItemInFolder(result.filePath);
+  return result;
+});
 ipcMain.handle('shell:openPath', (_e, targetPath) => shell.openPath(targetPath));
+ipcMain.handle('shell:openExternal', (_e, rawUrl) => {
+  if (typeof rawUrl !== 'string' || !/^https?:\/\//i.test(rawUrl.trim())) {
+    throw new Error('Only HTTP(S) URLs can be opened.');
+  }
+  return shell.openExternal(rawUrl.trim());
+});
 ipcMain.handle('clipboard:write', (_e, text) => {
   clipboard.writeText(String(text ?? ''));
   return { ok: true };

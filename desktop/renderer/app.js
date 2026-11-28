@@ -17,6 +17,8 @@ const state = {
   selectedSide: null, // 'antigravity' | 'codex'
   selectedSession: null,
   projectDetail: null,
+  projectDetailCache: new Map(),
+  selectionSeq: 0,
   direction: 'antigravity-to-codex',
   selectedChangeGroupId: null,
   filesExpanded: false,
@@ -24,6 +26,11 @@ const state = {
   pendingPayload: null,
   previewMarkdown: '',
   activeDetailTab: 'preview',
+  logModalOpen: false,
+  updateInfo: null,
+  updateModalOpen: false,
+  checkingUpdate: false,
+  downloadingUpdate: false,
 };
 
 let toastTimer = null;
@@ -31,6 +38,9 @@ const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 const el = {
   navTabs: document.querySelectorAll('.nav-tab'),
+  navWorkbenchTools: document.getElementById('nav-workbench-tools'),
+  navUpdatePill: document.getElementById('nav-update-pill'),
+  navUpdateLabel: document.getElementById('nav-update-label'),
   navStatusPill: document.getElementById('nav-status-pill'),
   navStatusLabel: document.getElementById('nav-status-label'),
   refreshBtn: document.getElementById('refresh-btn'),
@@ -42,7 +52,15 @@ const el = {
   nudgeOpenSettingsBtn: document.getElementById('nudge-open-settings-btn'),
   workspaceFilterSelect: document.getElementById('workspace-filter-select'),
   addProjectBtn: document.getElementById('add-project-btn'),
-  workspaceMetaBadge: document.getElementById('workspace-meta-badge'),
+  openSyncLogBtn: document.getElementById('open-sync-log-btn'),
+  syncLogCount: document.getElementById('sync-log-count'),
+  contextWorkspaceName: document.getElementById('context-workspace-name'),
+  contextWorkspaceBranch: document.getElementById('context-workspace-branch'),
+  contextLastActor: document.getElementById('context-last-actor'),
+  contextLastActorText: document.getElementById('context-last-actor-text'),
+  contextSyncStatus: document.getElementById('context-sync-status'),
+  contextSyncStatusText: document.getElementById('context-sync-status-text'),
+  bridgeControlsRow: document.getElementById('bridge-controls-row'),
   worktreeBar: document.getElementById('worktree-bar'),
   targetWorktreeSelect: document.getElementById('target-worktree-select'),
   agyCount: document.getElementById('agy-count'),
@@ -71,6 +89,11 @@ const el = {
   syncPrimaryBtn: document.getElementById('sync-primary-btn'),
   copyPromptBtn: document.getElementById('copy-prompt-btn'),
   openHandoffBtn: document.getElementById('open-handoff-btn'),
+  syncLogModal: document.getElementById('sync-log-modal'),
+  modalWorkspaceTitle: document.getElementById('modal-workspace-title'),
+  modalCopyBtn: document.getElementById('modal-copy-btn'),
+  modalOpenBtn: document.getElementById('modal-open-btn'),
+  closeSyncLogBtn: document.getElementById('close-sync-log-btn'),
   detailTabs: document.getElementById('detail-tabs'),
   handoffPreviewCode: document.getElementById('handoff-preview-code'),
   historyList: document.getElementById('history-list'),
@@ -93,6 +116,20 @@ const el = {
   settingsDataDirText: document.getElementById('settings-data-dir-text'),
   settingsOpenDataDirBtn: document.getElementById('settings-open-datadir-btn'),
   settingsResetBtn: document.getElementById('settings-reset-btn'),
+  aboutVersionTitle: document.getElementById('about-version-title'),
+  settingAutoCheckUpdates: document.getElementById('setting-auto-check-updates'),
+  updateStatusText: document.getElementById('update-status-text'),
+  checkUpdateBtn: document.getElementById('check-update-btn'),
+  openUpdateModalBtn: document.getElementById('open-update-modal-btn'),
+  openReleasesBtn: document.getElementById('open-releases-btn'),
+  updateModal: document.getElementById('update-modal'),
+  closeUpdateModalBtn: document.getElementById('close-update-modal-btn'),
+  updateVersionBadge: document.getElementById('update-version-badge'),
+  updateAssetMeta: document.getElementById('update-asset-meta'),
+  updateReleaseNotes: document.getElementById('update-release-notes'),
+  dismissUpdateBtn: document.getElementById('dismiss-update-btn'),
+  updateOpenReleaseBtn: document.getElementById('update-open-release-btn'),
+  downloadUpdateBtn: document.getElementById('download-update-btn'),
 };
 
 function showToast(msg, kind = 'info') {
@@ -106,7 +143,7 @@ function showToast(msg, kind = 'info') {
   el.toast.className = `toast ${kind}`;
   toastTimer = setTimeout(() => {
     el.toast.className = 'toast hidden';
-  }, 4500);
+  }, 4000);
 }
 
 function formatTime(ts) {
@@ -119,6 +156,10 @@ function formatTime(ts) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(ms));
+}
+
+function cacheKey(ws) {
+  return String(ws || '').trim().toLowerCase();
 }
 
 function applyAppearance(settings) {
@@ -140,6 +181,9 @@ function applyAppearance(settings) {
   el.settingUpdateRule.checked = Boolean(settings.updateAntigravityRule);
   el.settingSkipDup.checked = Boolean(settings.skipDuplicateFingerprint);
   el.settingAutoCopy.checked = Boolean(settings.autoCopyPromptAfterSync);
+  if (el.settingAutoCheckUpdates) {
+    el.settingAutoCheckUpdates.checked = Boolean(settings.autoCheckUpdates);
+  }
 }
 
 systemDarkQuery.addEventListener('change', () => {
@@ -153,7 +197,9 @@ function setView(viewName) {
   }
   el.viewWorkbench.classList.toggle('active', state.activeView === 'workbench');
   el.viewSettings.classList.toggle('active', state.activeView === 'settings');
+  el.navWorkbenchTools.classList.toggle('hidden', state.activeView !== 'workbench');
   if (state.activeView === 'settings') {
+    setLogModalOpen(false);
     refreshAccountsAndCustomProjects();
   }
 }
@@ -168,12 +214,17 @@ function setSettingsSection(section) {
   }
 }
 
+function setLogModalOpen(isOpen) {
+  state.logModalOpen = Boolean(isOpen);
+  el.syncLogModal.classList.toggle('open', state.logModalOpen);
+}
+
 function renderStatus(env) {
   if (!env) return;
   state.env = env;
   const allReady = Boolean(env.codexConnected && env.antigravityHookInstalled && env.codexSkillInstalled);
   el.navStatusPill.className = `status-pill ${allReady ? 'ok' : 'warn'}`;
-  el.navStatusLabel.textContent = allReady ? '连接正常' : '待配置';
+  el.navStatusLabel.textContent = allReady ? '正常' : '待配置';
   el.setupNudge.classList.toggle('hidden', env.antigravityHookInstalled && env.codexSkillInstalled);
 }
 
@@ -188,11 +239,24 @@ function renderWorkspaceOptions() {
   for (const proj of state.projects) {
     const opt = document.createElement('option');
     opt.value = proj.workspace;
-    const dirty = proj.changedFileCount > 0 ? ` · ${proj.changedFileCount} 改动` : '';
+    const dirty = proj.changedFileCount > 0 ? ` (${proj.changedFileCount})` : '';
     opt.textContent = `${proj.name}${dirty}`;
     el.workspaceFilterSelect.appendChild(opt);
   }
   el.workspaceFilterSelect.value = prev || '';
+}
+
+function updateSessionActiveClasses() {
+  for (const btn of el.agySessionsList.querySelectorAll('.session-item')) {
+    const active = state.selectedSide === 'antigravity' && state.selectedSession?.id === btn.dataset.sessionId;
+    btn.classList.toggle('active', active);
+    btn.classList.toggle('agy', active);
+  }
+  for (const btn of el.codexSessionsList.querySelectorAll('.session-item')) {
+    const active = state.selectedSide === 'codex' && state.selectedSession?.id === btn.dataset.sessionId;
+    btn.classList.toggle('active', active);
+    btn.classList.toggle('codex', active);
+  }
 }
 
 function renderSessionColumn(container, sessions, side, query, countEl) {
@@ -212,9 +276,11 @@ function renderSessionColumn(container, sessions, side, query, countEl) {
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   for (const s of filtered) {
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.dataset.sessionId = s.id;
     const isActive = state.selectedSide === side && state.selectedSession?.id === s.id;
     const sideClass = side === 'antigravity' ? 'agy' : 'codex';
     btn.className = `session-item${isActive ? ` active ${sideClass}` : ''}`;
@@ -227,34 +293,27 @@ function renderSessionColumn(container, sessions, side, query, countEl) {
     const meta = document.createElement('div');
     meta.className = 'session-item-meta';
 
-    if (s.workspaceName) {
-      const wsPill = document.createElement('span');
-      wsPill.className = 'mini-pill';
-      wsPill.textContent = s.workspaceName;
-      wsPill.title = s.workspace || s.workspaceName;
-      meta.appendChild(wsPill);
-    }
-
+    const sub = document.createElement('span');
+    sub.className = 'session-sub';
+    const subParts = [];
+    if (s.workspaceName) subParts.push(s.workspaceName);
     if (Array.isArray(s.filesChanged) && s.filesChanged.length > 0) {
-      const filePill = document.createElement('span');
-      filePill.className = 'mini-pill';
-      filePill.textContent = `${s.filesChanged.length} 文件`;
-      meta.appendChild(filePill);
+      subParts.push(`${s.filesChanged.length} 文件`);
     } else if (s.gitBranch) {
-      const branchPill = document.createElement('span');
-      branchPill.className = 'mini-pill';
-      branchPill.textContent = s.gitBranch;
-      meta.appendChild(branchPill);
+      subParts.push(s.gitBranch);
     }
+    sub.textContent = subParts.join(' · ') || '本地会话';
+    if (s.workspace) sub.title = s.workspace;
 
     const time = document.createElement('span');
     time.className = 'session-time';
     time.textContent = formatTime(s.updatedAt);
-    meta.appendChild(time);
 
+    meta.append(sub, time);
     btn.append(title, meta);
-    container.appendChild(btn);
+    fragment.appendChild(btn);
   }
+  container.appendChild(fragment);
 }
 
 function getSelectedChangeCard() {
@@ -311,87 +370,136 @@ function buildActiveSyncPayload() {
   };
 }
 
-async function refreshPreviewAndBridge() {
-  const payload = buildActiveSyncPayload();
-  state.pendingPayload = payload;
+function renderWorkspaceContextBar() {
+  const d = state.projectDetail;
+  const session = state.selectedSession;
+  const wsPath = d?.workspace || session?.workspace || state.activeWorkspace || '';
+  const wsName = d?.name || session?.workspaceName || (wsPath ? wsPath.split(/[/\\]/).pop() : '未选择工作区');
 
-  // Direction badges
-  const isAgyToCodex = (payload?.direction || state.direction) === 'antigravity-to-codex';
-  el.directionSwitchLabel.textContent = isAgyToCodex ? 'Antigravity → Codex' : 'Codex → Antigravity';
-  el.endpointLeftBadge.textContent = isAgyToCodex ? 'Antigravity (来源)' : 'Antigravity (目标)';
-  el.endpointRightBadge.textContent = isAgyToCodex ? 'Codex (目标)' : 'Codex (来源)';
-  el.syncPrimaryBtn.textContent = isAgyToCodex ? '同步到 Codex →' : '← 同步到 Antigravity';
-  el.syncPrimaryBtn.disabled = !payload;
-  el.copyPromptBtn.disabled = !payload;
+  el.contextWorkspaceName.textContent = wsName;
+  el.contextWorkspaceName.title = wsPath || wsName;
 
-  const handoffExists = Boolean(state.projectDetail?.handoff?.handoffExists);
-  el.openHandoffBtn.disabled = !handoffExists;
-
-  if (!payload) {
-    el.handoffPreviewCode.textContent = '在左侧（Antigravity）或右侧（Codex）选择一条含有效工作区的会话，即可生成交接预览。';
-    el.worktreeWarning.classList.add('hidden');
-    return;
+  if (d?.gitState?.isGitRepo && d.gitState.branch) {
+    el.contextWorkspaceBranch.textContent = d.gitState.branch;
+    el.contextWorkspaceBranch.classList.remove('hidden');
+  } else {
+    el.contextWorkspaceBranch.classList.add('hidden');
   }
 
-  try {
-    const res = await api.previewSync(payload);
-    if (!res || typeof res.markdown !== 'string') {
-      throw new Error('未返回有效的交接预览内容');
+  const summary = d?.workspaceSummary;
+  if (summary) {
+    el.contextLastActor.className = `context-indicator agent-${summary.lastModifiedAgent}`;
+    el.contextLastActorText.textContent = `上次改动：${summary.lastModifiedBy}`;
+    el.contextSyncStatus.className = `context-status status-${summary.syncStatus}`;
+    el.contextSyncStatusText.textContent = summary.syncStatusLabel;
+  } else if (session) {
+    const actor = state.selectedSide === 'antigravity' ? 'Antigravity' : 'Codex';
+    el.contextLastActor.className = `context-indicator agent-${state.selectedSide || 'none'}`;
+    el.contextLastActorText.textContent = `上次改动：${actor}`;
+    el.contextSyncStatus.className = 'context-status status-unsynced';
+    el.contextSyncStatusText.textContent = '未同步';
+  } else {
+    el.contextLastActor.className = 'context-indicator';
+    el.contextLastActorText.textContent = '上次改动：暂无';
+    el.contextSyncStatus.className = 'context-status status-unsynced';
+    el.contextSyncStatusText.textContent = '未同步';
+  }
+
+  const histCount = d?.handoff?.history?.length || 0;
+  el.syncLogCount.textContent = String(histCount);
+  el.syncLogCount.classList.toggle('hidden', histCount === 0);
+  el.modalWorkspaceTitle.textContent = wsPath ? `同步日志 · ${wsName}` : '同步日志';
+}
+
+function renderModalLogs() {
+  const d = state.projectDetail;
+
+  // History list inside modal
+  el.historyList.replaceChildren();
+  const hist = d?.handoff?.history || [];
+  if (hist.length === 0) {
+    const emptyH = document.createElement('div');
+    emptyH.className = 'empty-state';
+    emptyH.textContent = '当前工作区暂无双向交接同步历史。';
+    el.historyList.appendChild(emptyH);
+  } else {
+    for (const h of hist) {
+      const row = document.createElement('div');
+      row.className = 'detail-card-row';
+      const title = document.createElement('div');
+      title.innerHTML = `<strong>${h.direction}</strong> · ${formatTime(h.syncedAt)}`;
+      const sub = document.createElement('div');
+      sub.className = 'card-sub';
+      sub.textContent = `来源：${h.sessionTitle || '手动交接'} · 分支：${h.branch || '未知'} · 文件：${h.fileCount} 个`;
+      row.append(title, sub);
+      el.historyList.appendChild(row);
     }
-    state.previewMarkdown = res.markdown;
-    el.handoffPreviewCode.textContent = res.markdown;
-    if (res.worktreeStatus?.warning) {
-      el.worktreeWarning.textContent = res.worktreeStatus.warning;
-      el.worktreeWarning.classList.remove('hidden');
+  }
+
+  // Evidence list inside modal
+  el.evidenceList.replaceChildren();
+  if (!d) {
+    const emptyE = document.createElement('div');
+    emptyE.className = 'empty-state';
+    emptyE.textContent = '选择含有效工作区的会话后显示 Git 指纹与 Hook 来源依据。';
+    el.evidenceList.appendChild(emptyE);
+  } else {
+    const gitRow = document.createElement('div');
+    gitRow.className = 'detail-card-row';
+    gitRow.innerHTML = `<strong>工作区指纹：</strong> <code class="mono">${d.gitState.changeFingerprint}</code>`;
+    el.evidenceList.appendChild(gitRow);
+
+    const events = (d.hookEvents || []).slice(0, 10);
+    if (events.length === 0) {
+      const emptyEv = document.createElement('div');
+      emptyEv.className = 'empty-state';
+      emptyEv.textContent = '暂无捕获到的 Hook 工具调用事件。';
+      el.evidenceList.appendChild(emptyEv);
     } else {
-      el.worktreeWarning.classList.add('hidden');
+      for (const ev of events) {
+        const evRow = document.createElement('div');
+        evRow.className = 'detail-card-row';
+        evRow.textContent = `[Hook ${ev.hookEventName}] ${formatTime(ev.timestampMs)} · ${ev.toolName || '-'} · ${(ev.editedFiles || []).join(', ') || ev.commandLine || ''}`;
+        el.evidenceList.appendChild(evRow);
+      }
     }
-  } catch (error) {
-    el.handoffPreviewCode.textContent = `预览生成失败：${error.message}`;
   }
 }
 
-function renderBridgeDetails() {
+function renderBridgeControlsAndWorktrees() {
   const d = state.projectDetail;
-  if (d?.gitState) {
-    el.workspaceMetaBadge.textContent = d.gitState.isGitRepo
-      ? `${d.name} · ${d.gitState.branch || 'HEAD'} · ${d.gitState.changedFiles.length} 改动`
-      : `${d.name} · 非 Git 目录`;
-    el.workspaceMetaBadge.classList.remove('hidden');
+  const cards = d?.attribution?.cards || [];
+  const wts = d?.gitState?.worktrees || [];
+  const hasGroups = cards.length > 0;
+  const hasMultipleWorktrees = wts.length > 1;
 
-    const wts = d.gitState.worktrees || [];
-    if (wts.length > 1) {
-      el.worktreeBar.classList.remove('hidden');
-      el.targetWorktreeSelect.replaceChildren();
-      for (const wt of wts) {
-        const opt = document.createElement('option');
-        opt.value = wt.workspace;
-        opt.textContent = `${wt.branch || 'detached'} (${wt.workspace.split(/[/\\]/).pop()})`;
-        el.targetWorktreeSelect.appendChild(opt);
-      }
-      el.targetWorktreeSelect.value = state.targetWorktree || d.workspace;
-    } else {
-      el.worktreeBar.classList.add('hidden');
-      state.targetWorktree = d.workspace;
+  el.bridgeControlsRow.classList.toggle('hidden', !hasGroups && !hasMultipleWorktrees);
+
+  if (hasMultipleWorktrees) {
+    el.worktreeBar.classList.remove('hidden');
+    el.targetWorktreeSelect.replaceChildren();
+    for (const wt of wts) {
+      const opt = document.createElement('option');
+      opt.value = wt.workspace;
+      opt.textContent = `${wt.branch || 'detached'} (${wt.workspace.split(/[/\\]/).pop()})`;
+      el.targetWorktreeSelect.appendChild(opt);
     }
+    el.targetWorktreeSelect.value = state.targetWorktree || d.workspace;
   } else {
-    el.workspaceMetaBadge.classList.add('hidden');
     el.worktreeBar.classList.add('hidden');
+    if (d?.workspace) state.targetWorktree = d.workspace;
   }
 
-  // Render change group pills if live workspace changes exist
-  const cards = d?.attribution?.cards || [];
   el.changeGroupsBar.replaceChildren();
-  el.changeGroupsBar.classList.toggle('hidden', cards.length === 0);
-  if (cards.length > 0) {
+  if (hasGroups) {
     const sessBtn = document.createElement('button');
     sessBtn.type = 'button';
     sessBtn.className = `group-chip${state.selectedChangeGroupId === null ? ' active' : ''}`;
-    sessBtn.textContent = '当前选中会话';
+    sessBtn.textContent = '所选会话';
     sessBtn.addEventListener('click', () => {
       state.selectedChangeGroupId = null;
       renderBridgeCardContent();
-      refreshPreviewAndBridge();
+      refreshPreviewAndBridge(state.selectionSeq);
     });
     el.changeGroupsBar.appendChild(sessBtn);
 
@@ -399,63 +507,21 @@ function renderBridgeDetails() {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = `group-chip${state.selectedChangeGroupId === c.id ? ' active' : ''}`;
-      const shortTitle = c.session?.title ? c.session.title.replace(/\s+/g, ' ').slice(0, 8) : '';
-      const label = c.attribution === 'codex'
-        ? `Codex${shortTitle ? ` · ${shortTitle}` : ' 改动'} (${c.files.length})`
+      const shortTitle = c.session?.title ? c.session.title.replace(/\s+/g, ' ').slice(0, 7) : '';
+      chip.textContent = c.attribution === 'codex'
+        ? `Codex${shortTitle ? ` · ${shortTitle}` : ''} (${c.files.length})`
         : c.attribution === 'antigravity'
-          ? `AGY${shortTitle ? ` · ${shortTitle}` : ' 改动'} (${c.files.length})`
+          ? `AGY${shortTitle ? ` · ${shortTitle}` : ''} (${c.files.length})`
           : `待确认 (${c.files.length})`;
-      chip.textContent = label;
       if (c.session?.title) chip.title = c.session.title;
       chip.addEventListener('click', () => {
         state.selectedChangeGroupId = c.id;
         if (c.direction) state.direction = c.direction;
         state.filesExpanded = false;
         renderBridgeCardContent();
-        refreshPreviewAndBridge();
+        refreshPreviewAndBridge(state.selectionSeq);
       });
       el.changeGroupsBar.appendChild(chip);
-    }
-  }
-
-  renderBridgeCardContent();
-
-  // History list
-  el.historyList.replaceChildren();
-  const hist = d?.handoff?.history || [];
-  if (hist.length === 0) {
-    const emptyH = document.createElement('div');
-    emptyH.className = 'empty-state';
-    emptyH.textContent = '该项目暂无双向交接同步历史。';
-    el.historyList.appendChild(emptyH);
-  } else {
-    for (const h of hist) {
-      const row = document.createElement('div');
-      row.className = 'detail-card-row';
-      row.innerHTML = `<div><strong>${h.direction}</strong> · ${formatTime(h.syncedAt)}</div>
-        <div class="card-sub">来源: ${h.sessionTitle || '手动交接'} · 分支: ${h.branch || '未知'} · 文件: ${h.fileCount} 个</div>`;
-      el.historyList.appendChild(row);
-    }
-  }
-
-  // Evidence list
-  el.evidenceList.replaceChildren();
-  if (!d) {
-    const emptyE = document.createElement('div');
-    emptyE.className = 'empty-state';
-    emptyE.textContent = '选择含有效工作区的会话后显示 Git 与 Hook 来源依据。';
-    el.evidenceList.appendChild(emptyE);
-  } else {
-    const gitRow = document.createElement('div');
-    gitRow.className = 'detail-card-row';
-    gitRow.innerHTML = `<strong>工作区指纹:</strong> <code class="mono">${d.gitState.changeFingerprint}</code>`;
-    el.evidenceList.appendChild(gitRow);
-
-    for (const ev of (d.hookEvents || []).slice(0, 8)) {
-      const evRow = document.createElement('div');
-      evRow.className = 'detail-card-row';
-      evRow.textContent = `[Hook ${ev.hookEventName}] ${formatTime(ev.timestampMs)} · ${ev.toolName || '-'} · ${(ev.editedFiles || []).join(', ') || ev.commandLine || ''}`;
-      el.evidenceList.appendChild(evRow);
     }
   }
 }
@@ -464,10 +530,6 @@ function renderBridgeCardContent() {
   const card = getSelectedChangeCard();
   const session = card?.session || state.selectedSession;
 
-  // Update active chip styling
-  for (const btn of el.changeGroupsBar.querySelectorAll('.group-chip')) {
-    // Re-sync is handled in renderBridgeDetails; here keep ambiguous bar in sync
-  }
   el.changeGroupsBar.querySelectorAll('.group-chip').forEach((chip, idx) => {
     const cards = state.projectDetail?.attribution?.cards || [];
     const expectedId = idx === 0 ? null : cards[idx - 1]?.id;
@@ -493,10 +555,12 @@ function renderBridgeCardContent() {
   }
 
   if (!session && !card) {
-    el.bridgeSourceTitle.textContent = '选择左侧或右侧任意会话开始同步';
-    el.bridgeSourceMeta.textContent = '在两侧点击会话，系统会自动加载对应工作区状态与交接预览。';
+    el.bridgeSourceTitle.textContent = '选择左侧或右侧会话开始同步';
+    el.bridgeSourceMeta.textContent = '在两侧列表选择会话后，这里将汇总当前工作区改动与交接上下文。';
     el.bridgeSourceSummary.classList.add('hidden');
-    el.bridgeFilesSection.classList.add('hidden');
+    el.bridgeFilesCount.textContent = '关联文件 (0)';
+    el.toggleFilesBtn.classList.add('hidden');
+    el.bridgeFilesList.innerHTML = '<div class="files-empty">当前工作区无未提交改动，将基于所选会话生成交接上下文</div>';
     return;
   }
 
@@ -514,14 +578,18 @@ function renderBridgeCardContent() {
   }
 
   const files = card ? card.files : (session?.filesChanged || []).map(fp => ({ relPath: fp, gitStatus: 'M' }));
+  el.bridgeFilesCount.textContent = `关联文件 (${files.length})`;
+  el.bridgeFilesList.replaceChildren();
+
   if (files.length === 0) {
-    el.bridgeFilesSection.classList.add('hidden');
+    el.toggleFilesBtn.classList.add('hidden');
+    const empty = document.createElement('div');
+    empty.className = 'files-empty';
+    empty.textContent = '当前工作区无未提交改动，将基于所选会话生成交接上下文';
+    el.bridgeFilesList.appendChild(empty);
   } else {
-    el.bridgeFilesSection.classList.remove('hidden');
-    el.bridgeFilesCount.textContent = `关联文件 (${files.length})`;
-    const visibleLimit = 4;
+    const visibleLimit = 3;
     const shown = state.filesExpanded ? files : files.slice(0, visibleLimit);
-    el.bridgeFilesList.replaceChildren();
     for (const f of shown) {
       const row = document.createElement('div');
       row.className = 'file-row';
@@ -537,51 +605,125 @@ function renderBridgeCardContent() {
     }
     if (files.length > visibleLimit) {
       el.toggleFilesBtn.classList.remove('hidden');
-      el.toggleFilesBtn.textContent = state.filesExpanded ? '收起文件' : `展开全部 (${files.length})`;
+      el.toggleFilesBtn.textContent = state.filesExpanded ? '收起' : `展开全部 (${files.length})`;
     } else {
       el.toggleFilesBtn.classList.add('hidden');
     }
   }
 }
 
+async function refreshPreviewAndBridge(seq = state.selectionSeq) {
+  const payload = buildActiveSyncPayload();
+  state.pendingPayload = payload;
+
+  const isAgyToCodex = (payload?.direction || state.direction) === 'antigravity-to-codex';
+  el.directionSwitchLabel.textContent = isAgyToCodex ? 'Antigravity → Codex' : 'Codex → Antigravity';
+  el.endpointLeftBadge.textContent = isAgyToCodex ? 'Antigravity (来源)' : 'Antigravity (目标)';
+  el.endpointRightBadge.textContent = isAgyToCodex ? 'Codex (目标)' : 'Codex (来源)';
+  el.syncPrimaryBtn.textContent = isAgyToCodex ? '同步到 Codex →' : '← 同步到 Antigravity';
+  el.syncPrimaryBtn.disabled = !payload;
+  el.copyPromptBtn.disabled = !payload;
+  el.modalCopyBtn.disabled = !payload;
+
+  const handoffExists = Boolean(state.projectDetail?.handoff?.handoffExists);
+  el.openHandoffBtn.disabled = !handoffExists;
+  el.modalOpenBtn.disabled = !handoffExists;
+
+  if (!payload) {
+    state.previewMarkdown = '';
+    el.handoffPreviewCode.textContent = '选择含有效工作区的会话后，即可在此预览 `.agent-sync/handoff.md`。';
+    el.worktreeWarning.classList.add('hidden');
+    return;
+  }
+
+  try {
+    const res = await api.previewSync(payload);
+    if (seq !== state.selectionSeq) return;
+    if (!res || typeof res.markdown !== 'string') {
+      throw new Error('未返回有效的交接预览内容');
+    }
+    state.previewMarkdown = res.markdown;
+    el.handoffPreviewCode.textContent = res.markdown;
+    if (res.worktreeStatus?.warning) {
+      el.worktreeWarning.textContent = res.worktreeStatus.warning;
+      el.worktreeWarning.classList.remove('hidden');
+    } else {
+      el.worktreeWarning.classList.add('hidden');
+    }
+  } catch (error) {
+    if (seq !== state.selectionSeq) return;
+    el.handoffPreviewCode.textContent = `预览生成失败：${error.message}`;
+  }
+}
+
+function applyProjectDetail(detail, session) {
+  state.projectDetail = detail;
+  if (detail?.workspace) state.targetWorktree = detail.workspace;
+  const matchedCard = detail
+    ? (detail.attribution?.cards || []).find(c => c.session?.id === session?.id)
+    : null;
+  state.selectedChangeGroupId = matchedCard ? matchedCard.id : null;
+  renderWorkspaceContextBar();
+  renderBridgeControlsAndWorktrees();
+  renderBridgeCardContent();
+  renderModalLogs();
+}
+
 async function selectSession(side, session) {
+  const seq = ++state.selectionSeq;
   state.selectedSide = side;
   state.selectedSession = session;
   state.direction = side === 'antigravity' ? 'antigravity-to-codex' : 'codex-to-antigravity';
   state.selectedChangeGroupId = null;
   state.filesExpanded = false;
 
-  renderSessionColumn(el.agySessionsList, state.agySessions, 'antigravity', state.agySearch, el.agyCount);
-  renderSessionColumn(el.codexSessionsList, state.codexSessions, 'codex', state.codexSearch, el.codexCount);
+  // Immediate class toggle + cached paint for zero visual jitter
+  updateSessionActiveClasses();
+
+  const targetWs = session?.workspace || state.activeWorkspace || null;
+  const cached = targetWs ? state.projectDetailCache.get(cacheKey(targetWs)) : null;
+  if (cached) {
+    applyProjectDetail(cached, session);
+    await refreshPreviewAndBridge(seq);
+  } else {
+    state.projectDetail = null;
+    renderWorkspaceContextBar();
+    renderBridgeControlsAndWorktrees();
+    renderBridgeCardContent();
+    renderModalLogs();
+  }
 
   if (side === 'codex' && session && !session.detailLoaded && session.id) {
     try {
       const detail = await api.loadCodexSessionDetail(session.id);
+      if (seq !== state.selectionSeq) return;
       Object.assign(session, detail);
-      renderSessionColumn(el.codexSessionsList, state.codexSessions, 'codex', state.codexSearch, el.codexCount);
+      renderBridgeCardContent();
     } catch {
       // Keep lightweight metadata if thread/turns/list fails.
     }
   }
 
-  const targetWs = session?.workspace || state.activeWorkspace || null;
   if (targetWs) {
     try {
-      const detail = await api.inspectProject(targetWs);
-      state.projectDetail = detail;
-      state.targetWorktree = targetWs;
-      const matchedCard = (detail.attribution?.cards || []).find(c => c.session?.id === session?.id);
-      if (matchedCard) state.selectedChangeGroupId = matchedCard.id;
+      const freshDetail = await api.inspectProject(targetWs);
+      if (seq !== state.selectionSeq) return;
+      state.projectDetailCache.set(cacheKey(targetWs), freshDetail);
+      applyProjectDetail(freshDetail, session);
     } catch (error) {
-      state.projectDetail = null;
+      if (seq !== state.selectionSeq) return;
+      if (!cached) {
+        state.projectDetail = null;
+        renderWorkspaceContextBar();
+        renderBridgeControlsAndWorktrees();
+        renderBridgeCardContent();
+        renderModalLogs();
+      }
       showToast(`读取工作区状态失败：${error.message}`, 'error');
     }
-  } else {
-    state.projectDetail = null;
   }
 
-  renderBridgeDetails();
-  await refreshPreviewAndBridge();
+  await refreshPreviewAndBridge(seq);
 }
 
 function renderAccountsView() {
@@ -703,6 +845,7 @@ async function loadSessionsForWorkspace(workspace) {
 }
 
 async function refreshAllData({ autoSelectFirst = false } = {}) {
+  state.projectDetailCache.clear();
   const projRes = await api.listProjects();
   state.projects = projRes.projects || [];
   renderStatus(projRes.env);
@@ -722,7 +865,10 @@ async function refreshAllData({ autoSelectFirst = false } = {}) {
     } else if (firstCodex) {
       await selectSession('codex', firstCodex);
     } else {
-      renderBridgeDetails();
+      renderWorkspaceContextBar();
+      renderBridgeControlsAndWorktrees();
+      renderBridgeCardContent();
+      renderModalLogs();
       await refreshPreviewAndBridge();
     }
   } else if (state.selectedSession) {
@@ -741,7 +887,7 @@ async function updateSetting(patch) {
   if (patch.sessionLimit !== undefined) await loadSessionsForWorkspace(state.activeWorkspace);
 }
 
-// Navigation & Events
+// Navigation & Modal Events
 for (const tab of el.navTabs) {
   tab.addEventListener('click', () => setView(tab.dataset.view));
 }
@@ -754,6 +900,15 @@ el.navStatusPill.addEventListener('click', () => {
 for (const item of el.settingsNavItems) {
   item.addEventListener('click', () => setSettingsSection(item.dataset.section));
 }
+
+el.openSyncLogBtn.addEventListener('click', () => setLogModalOpen(true));
+el.closeSyncLogBtn.addEventListener('click', () => setLogModalOpen(false));
+el.syncLogModal.addEventListener('click', ev => {
+  if (ev.target === el.syncLogModal) setLogModalOpen(false);
+});
+window.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && state.logModalOpen) setLogModalOpen(false);
+});
 
 el.detailTabs.addEventListener('click', ev => {
   const btn = ev.target.closest('.detail-tab');
@@ -778,9 +933,12 @@ el.workspaceFilterSelect.addEventListener('change', async () => {
   if (firstAgy) await selectSession('antigravity', firstAgy);
   else if (firstCodex) await selectSession('codex', firstCodex);
   else {
-    state.projectDetail = state.activeWorkspace ? await api.inspectProject(state.activeWorkspace) : null;
-    renderBridgeDetails();
-    await refreshPreviewAndBridge();
+    const seq = ++state.selectionSeq;
+    const detail = state.activeWorkspace ? await api.inspectProject(state.activeWorkspace) : null;
+    if (seq !== state.selectionSeq) return;
+    if (detail) state.projectDetailCache.set(cacheKey(detail.workspace), detail);
+    applyProjectDetail(detail, null);
+    await refreshPreviewAndBridge(seq);
   }
 });
 
@@ -796,28 +954,28 @@ el.codexSearch.addEventListener('input', () => {
 
 el.directionSwitchBtn.addEventListener('click', () => {
   state.direction = state.direction === 'antigravity-to-codex' ? 'codex-to-antigravity' : 'antigravity-to-codex';
-  if (el.ambiguousBar && !el.ambiguousBar.classList.contains('hidden')) {
+  if (!el.ambiguousBar.classList.contains('hidden')) {
     el.ambiguousDirectionSelect.value = state.direction;
   }
-  refreshPreviewAndBridge();
+  refreshPreviewAndBridge(state.selectionSeq);
 });
 
 el.ambiguousDirectionSelect.addEventListener('change', () => {
   state.direction = el.ambiguousDirectionSelect.value;
-  refreshPreviewAndBridge();
+  refreshPreviewAndBridge(state.selectionSeq);
 });
 
 el.ambiguousSessionSelect.addEventListener('change', () => {
-  refreshPreviewAndBridge();
+  refreshPreviewAndBridge(state.selectionSeq);
 });
 
 el.targetWorktreeSelect.addEventListener('change', () => {
   state.targetWorktree = el.targetWorktreeSelect.value;
-  refreshPreviewAndBridge();
+  refreshPreviewAndBridge(state.selectionSeq);
 });
 
 el.customNotesInput.addEventListener('input', () => {
-  refreshPreviewAndBridge();
+  refreshPreviewAndBridge(state.selectionSeq);
 });
 
 el.toggleFilesBtn.addEventListener('click', () => {
@@ -831,7 +989,7 @@ el.syncPrimaryBtn.addEventListener('click', async () => {
   try {
     const res = await api.runSync(payload);
     if (res.skippedDuplicate) {
-      showToast('这批改动和会话已经同步过，未重复写入（可在「设置 -> 同步与工作区」关闭跳过重复指纹）。', 'info');
+      showToast('这批改动和会话已经同步过，未重复写入（可在设置中关闭指纹去重）。', 'info');
     } else {
       let extra = res.antigravityRulePath ? '，并已更新 Antigravity 规则' : '';
       if (state.settings?.autoCopyPromptAfterSync) {
@@ -841,25 +999,36 @@ el.syncPrimaryBtn.addEventListener('click', async () => {
       showToast(`已写入交接文件：${res.handoffPath}${extra}`, 'success');
     }
     if (payload.workspace) {
-      state.projectDetail = await api.inspectProject(payload.workspace);
-      renderBridgeDetails();
-      await refreshPreviewAndBridge();
+      const fresh = await api.inspectProject(payload.workspace);
+      state.projectDetailCache.set(cacheKey(payload.workspace), fresh);
+      applyProjectDetail(fresh, state.selectedSession);
+      await refreshPreviewAndBridge(state.selectionSeq);
     }
   } catch (error) {
     showToast(`同步失败：${error.message}`, 'error');
   }
 });
 
-el.copyPromptBtn.addEventListener('click', async () => {
+async function handleCopyPrompt() {
   const handoffPath = state.projectDetail?.handoff?.handoffPath || '.agent-sync/handoff.md';
   await api.copyText(`请先阅读工作区里的 ${handoffPath}，核对当前改动文件与 git status 后继续未完成的工作。`);
   showToast('已复制交接提示词，可直接粘贴给目标端 Agent。', 'success');
+}
+
+el.copyPromptBtn.addEventListener('click', handleCopyPrompt);
+el.modalCopyBtn.addEventListener('click', async () => {
+  if (!state.previewMarkdown) return;
+  await api.copyText(state.previewMarkdown);
+  showToast('已复制交接预览全文。', 'success');
 });
 
-el.openHandoffBtn.addEventListener('click', () => {
+function handleOpenHandoff() {
   const p = state.projectDetail?.handoff?.handoffPath;
   if (p) api.openPath(p);
-});
+}
+
+el.openHandoffBtn.addEventListener('click', handleOpenHandoff);
+el.modalOpenBtn.addEventListener('click', handleOpenHandoff);
 
 async function handleAddProject() {
   const added = await api.pickProjectDir();
@@ -930,12 +1099,148 @@ el.settingsResetBtn.addEventListener('click', async () => {
   applyAppearance(state.settings);
   await loadSessionsForWorkspace(state.activeWorkspace);
   renderAccountsView();
+  renderUpdateStatus();
   showToast('已恢复默认设置。', 'info');
 });
 
+function setUpdateModalOpen(isOpen) {
+  state.updateModalOpen = Boolean(isOpen);
+  el.updateModal.classList.toggle('open', state.updateModalOpen);
+}
+
+function renderUpdateStatus() {
+  const curVersion = state.appInfo?.version || '0.6.0';
+  const info = state.updateInfo;
+  const dismissed = state.settings?.dismissedUpdateVersion;
+
+  if (!info) {
+    el.navUpdatePill.classList.add('hidden');
+    el.openUpdateModalBtn.classList.add('hidden');
+    el.updateStatusText.textContent = `当前版本 v${curVersion}`;
+    return;
+  }
+
+  if (!info.ok) {
+    el.navUpdatePill.classList.add('hidden');
+    el.openUpdateModalBtn.classList.add('hidden');
+    el.updateStatusText.textContent = `当前版本 v${curVersion} · 检查失败：${info.error || '网络不可用'}`;
+    return;
+  }
+
+  if (info.hasUpdate) {
+    const isDismissed = dismissed && dismissed === info.latestVersion;
+    el.navUpdatePill.classList.toggle('hidden', Boolean(isDismissed));
+    el.navUpdateLabel.textContent = `新版 v${info.latestVersion}`;
+    el.openUpdateModalBtn.classList.remove('hidden');
+    el.updateStatusText.textContent = `发现新版本 v${info.latestVersion}（当前 v${curVersion}）`;
+
+    el.updateVersionBadge.textContent = `v${curVersion} → v${info.latestVersion} (${info.releaseName || info.tagName})`;
+    const sizeText = info.asset?.size ? ` · ${(info.asset.size / (1024 * 1024)).toFixed(1)} MB` : '';
+    const dateText = info.publishedAt ? `发布于 ${formatTime(info.publishedAt)}` : 'GitHub Release';
+    el.updateAssetMeta.textContent = info.asset
+      ? `${dateText} · 安装包：${info.asset.name}${sizeText}`
+      : `${dateText} · 请前往 GitHub Releases 页面下载`;
+    el.updateReleaseNotes.textContent = info.releaseNotes || '暂无附加更新说明，可打开 GitHub Releases 查看完整提交记录。';
+    el.downloadUpdateBtn.disabled = !info.asset || state.downloadingUpdate;
+    el.downloadUpdateBtn.textContent = state.downloadingUpdate ? '正在下载...' : '下载更新包';
+  } else {
+    el.navUpdatePill.classList.add('hidden');
+    el.openUpdateModalBtn.classList.add('hidden');
+    el.updateStatusText.textContent = `已是最新版本 v${curVersion}（最近检查：${formatTime(info.checkedAt)}）`;
+  }
+}
+
+async function runUpdateCheck({ notify = false, manual = false } = {}) {
+  if (state.checkingUpdate) return;
+  state.checkingUpdate = true;
+  el.checkUpdateBtn.disabled = true;
+  el.checkUpdateBtn.textContent = '检查中...';
+  try {
+    const res = await api.checkForUpdates({ notify });
+    state.updateInfo = res;
+    if (manual && res.ok && res.hasUpdate && state.settings?.dismissedUpdateVersion === res.latestVersion) {
+      state.settings = await api.updateSettings({ dismissedUpdateVersion: null });
+    }
+    renderUpdateStatus();
+    if (manual) {
+      if (!res.ok) {
+        showToast(`检查更新失败：${res.error}`, 'error');
+      } else if (res.hasUpdate) {
+        setUpdateModalOpen(true);
+      } else {
+        showToast(`当前 v${state.appInfo?.version || '0.6.0'} 已是最新版本。`, 'info');
+      }
+    }
+  } catch (error) {
+    if (manual) showToast(`检查更新失败：${error.message}`, 'error');
+  } finally {
+    state.checkingUpdate = false;
+    el.checkUpdateBtn.disabled = false;
+    el.checkUpdateBtn.textContent = '检查更新';
+  }
+}
+
+el.settingAutoCheckUpdates.addEventListener('change', () => {
+  updateSetting({ autoCheckUpdates: el.settingAutoCheckUpdates.checked });
+});
+el.checkUpdateBtn.addEventListener('click', () => runUpdateCheck({ notify: false, manual: true }));
+el.openUpdateModalBtn.addEventListener('click', () => setUpdateModalOpen(true));
+el.navUpdatePill.addEventListener('click', () => setUpdateModalOpen(true));
+el.closeUpdateModalBtn.addEventListener('click', () => setUpdateModalOpen(false));
+el.updateModal.addEventListener('click', ev => {
+  if (ev.target === el.updateModal) setUpdateModalOpen(false);
+});
+window.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && state.updateModalOpen) setUpdateModalOpen(false);
+});
+
+el.openReleasesBtn.addEventListener('click', () => {
+  const repo = state.appInfo?.repo || 'Satulalala/Codravity';
+  api.openExternal(`https://github.com/${repo}/releases`);
+});
+el.updateOpenReleaseBtn.addEventListener('click', () => {
+  const repo = state.appInfo?.repo || 'Satulalala/Codravity';
+  api.openExternal(state.updateInfo?.releaseUrl || `https://github.com/${repo}/releases/latest`);
+});
+
+el.dismissUpdateBtn.addEventListener('click', async () => {
+  if (state.updateInfo?.latestVersion) {
+    state.settings = await api.updateSettings({ dismissedUpdateVersion: state.updateInfo.latestVersion });
+    renderUpdateStatus();
+  }
+  setUpdateModalOpen(false);
+});
+
+el.downloadUpdateBtn.addEventListener('click', async () => {
+  const asset = state.updateInfo?.asset;
+  if (!asset || state.downloadingUpdate) return;
+  state.downloadingUpdate = true;
+  renderUpdateStatus();
+  try {
+    const res = await api.downloadUpdate({
+      downloadUrl: asset.downloadUrl,
+      fileName: asset.name,
+    });
+    showToast(`已下载到本机下载目录：${res.filePath}`, 'success');
+  } catch (error) {
+    showToast(`下载更新失败：${error.message}`, 'error');
+  } finally {
+    state.downloadingUpdate = false;
+    renderUpdateStatus();
+  }
+});
+
+api.onOpenUpdateModal(info => {
+  if (info) state.updateInfo = info;
+  renderUpdateStatus();
+  setUpdateModalOpen(true);
+});
+
 api.onWorkspaceChanged(ev => {
-  if (state.activeView === 'workbench' && ev?.workspace && state.selectedSession?.workspace
-    && ev.workspace.toLowerCase() === state.selectedSession.workspace.toLowerCase()) {
+  if (!ev?.workspace) return;
+  state.projectDetailCache.delete(cacheKey(ev.workspace));
+  if (state.activeView === 'workbench' && state.selectedSession?.workspace
+    && cacheKey(ev.workspace) === cacheKey(state.selectedSession.workspace)) {
     selectSession(state.selectedSide, state.selectedSession);
   }
 });
@@ -949,22 +1254,38 @@ async function bootstrap() {
     state.appInfo = appInfo;
     state.settings = settings;
     el.settingsDataDirText.textContent = appInfo?.dataDir || '~/.codravity';
+    if (el.aboutVersionTitle && appInfo?.version) {
+      el.aboutVersionTitle.textContent = `Codravity v${appInfo.version}`;
+    }
     applyAppearance(settings);
+    renderUpdateStatus();
 
     const initialView = appInfo?.initialView === 'settings' ? 'settings' : 'workbench';
     setView(initialView);
+    if (initialView === 'settings' && appInfo?.initialSection) {
+      setSettingsSection(appInfo.initialSection);
+    }
     await refreshAllData({ autoSelectFirst: true });
     if (initialView === 'settings') {
       await refreshAccountsAndCustomProjects();
+    } else if (appInfo?.openLogModalOnBoot) {
+      setLogModalOpen(true);
+    }
+
+    if (!appInfo?.isSmokeMode && settings.autoCheckUpdates) {
+      setTimeout(() => runUpdateCheck({ notify: true, manual: false }), 2500).unref?.();
     }
 
     api.notifyReady({
       view: state.activeView,
+      version: appInfo?.version,
+      logModalOpen: state.logModalOpen,
       projectCount: state.projects.length,
       agyCount: state.agySessions.length,
       codexCount: state.codexSessions.length,
-      previewLen: state.previewMarkdown?.length || 0,
-      previewDomHead: el.handoffPreviewCode?.textContent?.slice(0, 32) || '',
+      contextWorkspace: el.contextWorkspaceName.textContent,
+      contextLastActor: el.contextLastActorText.textContent,
+      contextSyncStatus: el.contextSyncStatusText.textContent,
       env: state.env,
     });
   } catch (error) {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { listAntigravitySessions, readHookEvents } from '../core/antigravity-reader.mjs';
-import { attributeWorkspaceChanges } from '../core/attribution.mjs';
+import { attributeWorkspaceChanges, summarizeWorkspaceBridgeStatus } from '../core/attribution.mjs';
 import {
   dedupeCodexMemories,
   discoverCodexMemories,
@@ -310,4 +310,61 @@ test('bidirectional handoff sync attributes Codex, Antigravity, ambiguous edits,
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('summarizeWorkspaceBridgeStatus reports last modifying agent and sync status across dirty and clean states', () => {
+  const dirtyAgy = summarizeWorkspaceBridgeStatus({
+    gitState: { changedFiles: [{ relPath: 'a.js' }] },
+    attribution: {
+      readyCount: 1,
+      ambiguousCount: 0,
+      cards: [{ attribution: 'antigravity', status: 'ready', session: { updatedAt: 200 } }],
+    },
+    hookEvents: [{ timestampMs: 250000 }],
+  });
+  assert.equal(dirtyAgy.lastModifiedAgent, 'antigravity');
+  assert.equal(dirtyAgy.lastModifiedBy, 'Antigravity');
+  assert.equal(dirtyAgy.syncStatus, 'pending');
+  assert.equal(dirtyAgy.syncStatusLabel, '待同步');
+
+  const dirtySynced = summarizeWorkspaceBridgeStatus({
+    gitState: { changedFiles: [{ relPath: 'a.js' }] },
+    attribution: {
+      readyCount: 0,
+      ambiguousCount: 0,
+      cards: [{ attribution: 'codex', status: 'synced', session: { updatedAt: 300 } }],
+    },
+  });
+  assert.equal(dirtySynced.lastModifiedAgent, 'codex');
+  assert.equal(dirtySynced.syncStatus, 'synced');
+  assert.equal(dirtySynced.syncStatusLabel, '已同步');
+
+  const dirtyAmbiguous = summarizeWorkspaceBridgeStatus({
+    gitState: { changedFiles: [{ relPath: 'b.js' }] },
+    attribution: {
+      readyCount: 0,
+      ambiguousCount: 1,
+      cards: [{ id: 'ambiguous:both', attribution: 'ambiguous', status: 'pending_confirmation' }],
+    },
+  });
+  assert.equal(dirtyAmbiguous.lastModifiedAgent, 'both');
+  assert.equal(dirtyAmbiguous.syncStatus, 'needs_confirmation');
+  assert.equal(dirtyAmbiguous.syncStatusLabel, '待确认');
+
+  const cleanUnsynced = summarizeWorkspaceBridgeStatus({
+    gitState: { changedFiles: [] },
+    codexSessions: [{ updatedAt: 500 }],
+    antigravitySessions: [{ updatedAt: 400 }],
+    handoff: { handoffExists: false, history: [] },
+  });
+  assert.equal(cleanUnsynced.lastModifiedAgent, 'codex');
+  assert.equal(cleanUnsynced.syncStatus, 'unsynced');
+  assert.equal(cleanUnsynced.syncStatusLabel, '未同步');
+
+  const cleanSynced = summarizeWorkspaceBridgeStatus({
+    gitState: { changedFiles: [] },
+    handoff: { handoffExists: true, history: [{ sourceAgent: 'Antigravity', syncedAt: '2026-11-28T04:00:00Z' }] },
+  });
+  assert.equal(cleanSynced.lastModifiedAgent, 'antigravity');
+  assert.equal(cleanSynced.syncStatus, 'synced');
 });

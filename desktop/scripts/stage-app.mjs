@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -6,8 +6,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(desktopRoot, '..');
 const stageRoot = path.join(desktopRoot, 'stage');
+const rootPkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const appVersion = rootPkg.version || '0.6.0';
 
 const rootFiles = [
+  'package.json',
   'codex-client.mjs',
   'workspace.mjs',
   'turns.mjs',
@@ -23,6 +26,7 @@ const rootFiles = [
   'core/codex-memories.mjs',
   'core/settings-store.mjs',
   'core/account-inspector.mjs',
+  'core/update-checker.mjs',
   'core/antigravity-reader.mjs',
   'core/git-monitor.mjs',
   'core/attribution.mjs',
@@ -65,7 +69,7 @@ for (const rel of desktopFiles) {
 const stagePackage = {
   name: 'codravity',
   productName: 'Codravity',
-  version: '0.5.0',
+  version: appVersion,
   description: 'The bridge between Codex and Antigravity',
   author: 'Satulalala',
   license: 'MIT',
@@ -74,4 +78,4 @@ const stagePackage = {
 };
 
 writeFileSync(path.join(stageRoot, 'package.json'), JSON.stringify(stagePackage, null, 2) + '\n', 'utf8');
-console.log(`Staged ${rootFiles.length + desktopFiles.length} files into ${stageRoot}`);
+console.log(`Staged ${rootFiles.length + desktopFiles.length} files (v${appVersion}) into ${stageRoot}`);

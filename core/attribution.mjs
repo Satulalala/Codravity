@@ -188,3 +188,116 @@ export function attributeWorkspaceChanges({
     readyCount: cards.filter(c => c.status === 'ready').length,
   };
 }
+
+/**
+ * Summarize workspace-level last modifying agent and overall sync status for the Workbench header.
+ */
+export function summarizeWorkspaceBridgeStatus({
+  gitState = null,
+  attribution = null,
+  codexSessions = [],
+  antigravitySessions = [],
+  hookEvents = [],
+  handoff = null,
+} = {}) {
+  const dirtyFileCount = gitState?.changedFiles?.length || 0;
+  const lastHistory = handoff?.history?.[0] || null;
+  const lastSyncedAt = lastHistory?.syncedAt || null;
+
+  let lastModifiedAgent = 'none';
+  let lastModifiedBy = '暂无记录';
+  let lastModifiedAt = null;
+  let syncStatus = 'unsynced';
+  let syncStatusLabel = '未同步';
+
+  if (dirtyFileCount > 0) {
+    const cards = attribution?.cards || [];
+    const agyCard = cards.find(c => c.attribution === 'antigravity');
+    const codexCard = cards.find(c => c.attribution === 'codex');
+    const bothCard = cards.find(c => c.id === 'ambiguous:both');
+    const manualCard = cards.find(c => c.id === 'ambiguous:manual');
+
+    const latestHookTs = hookEvents?.[0]?.timestampMs ? Math.floor(hookEvents[0].timestampMs / 1000) : 0;
+    const agyTs = Math.max(agyCard?.session?.updatedAt || 0, agyCard ? latestHookTs : 0);
+    const codexTs = codexCard?.session?.updatedAt || 0;
+
+    if (agyCard && codexCard) {
+      if (codexTs > agyTs) {
+        lastModifiedAgent = 'codex';
+        lastModifiedBy = 'Codex';
+        lastModifiedAt = codexTs;
+      } else {
+        lastModifiedAgent = 'antigravity';
+        lastModifiedBy = 'Antigravity';
+        lastModifiedAt = agyTs;
+      }
+    } else if (agyCard) {
+      lastModifiedAgent = 'antigravity';
+      lastModifiedBy = 'Antigravity';
+      lastModifiedAt = agyTs || null;
+    } else if (codexCard) {
+      lastModifiedAgent = 'codex';
+      lastModifiedBy = 'Codex';
+      lastModifiedAt = codexTs || null;
+    } else if (bothCard) {
+      lastModifiedAgent = 'both';
+      lastModifiedBy = '双端均有改动';
+      lastModifiedAt = Math.max(latestHookTs, codexSessions?.[0]?.updatedAt || 0) || null;
+    } else if (manualCard) {
+      lastModifiedAgent = 'manual';
+      lastModifiedBy = '本地手动编辑';
+      const maxMtime = Math.max(...(manualCard.files || []).map(f => (f.mtimeMs ? Math.floor(f.mtimeMs / 1000) : 0)), 0);
+      lastModifiedAt = maxMtime || null;
+    }
+
+    if ((attribution?.ambiguousCount || 0) > 0) {
+      syncStatus = 'needs_confirmation';
+      syncStatusLabel = '待确认';
+    } else if ((attribution?.readyCount || 0) > 0) {
+      syncStatus = 'pending';
+      syncStatusLabel = '待同步';
+    } else {
+      syncStatus = 'synced';
+      syncStatusLabel = '已同步';
+    }
+  } else {
+    const agyTs = antigravitySessions?.[0]?.updatedAt || 0;
+    const codexTs = codexSessions?.[0]?.updatedAt || 0;
+    const histTs = lastSyncedAt ? Math.floor(Date.parse(lastSyncedAt) / 1000) : 0;
+
+    if (Math.max(agyTs, codexTs, histTs) > 0) {
+      if (agyTs >= codexTs && agyTs >= histTs) {
+        lastModifiedAgent = 'antigravity';
+        lastModifiedBy = 'Antigravity';
+        lastModifiedAt = agyTs;
+      } else if (codexTs >= histTs) {
+        lastModifiedAgent = 'codex';
+        lastModifiedBy = 'Codex';
+        lastModifiedAt = codexTs;
+      } else {
+        const src = String(lastHistory?.sourceAgent || '').toLowerCase();
+        lastModifiedAgent = src === 'codex' ? 'codex' : (src === 'antigravity' ? 'antigravity' : 'manual');
+        lastModifiedBy = lastHistory?.sourceAgent || '本地记录';
+        lastModifiedAt = histTs;
+      }
+    }
+
+    if (handoff?.handoffExists || (handoff?.history?.length || 0) > 0) {
+      syncStatus = 'synced';
+      syncStatusLabel = '已同步';
+    } else {
+      syncStatus = 'unsynced';
+      syncStatusLabel = '未同步';
+    }
+  }
+
+  return {
+    dirtyFileCount,
+    lastModifiedAgent,
+    lastModifiedBy,
+    lastModifiedAt,
+    syncStatus,
+    syncStatusLabel,
+    lastSyncedAt,
+  };
+}

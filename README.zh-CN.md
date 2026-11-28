@@ -2,18 +2,18 @@
 
 > **Codex 和 Antigravity 的桥梁。**
 
-[English](./README.md) · [下载最新版本 (Releases)](https://github.com/Satulalala/codex-history-antigravity/releases/latest)
+[English](./README.md) · [下载最新版本 (Releases)](https://github.com/Satulalala/Codravity/releases/latest)
 
-**Codravity** 是一款本地优先的 Windows 桌面应用（`Codravity.exe`），用于在 **Codex** 与 **Antigravity** 之间建立低干扰、清晰可控的双向任务交接桥梁。它能够自动归因工作区修改来源、生成结构化 `.agent-sync/handoff.md` 交接文档、预警跨 Git worktree 分支漂移，并通过独立 Hook 与 Skill 衔接两端上下文，全程纯本地运行。
+**Codravity** 是一款本地优先的 Windows 桌面应用（`Codravity.exe`），用于在 **Codex** 与 **Antigravity** 之间建立低干扰、零抖动、有审美的双向任务交接桥梁。它能够自动归因工作区修改来源、生成结构化 `.agent-sync/handoff.md` 交接文档、预警跨 Git worktree 分支漂移、支持 GitHub Release 自动更新推送与本地下载，并通过独立 Hook 与 Skill 衔接两端上下文。
 
 ---
 
 ## 下载与安装（Release）
 
-可直接前往 [GitHub Releases](https://github.com/Satulalala/codex-history-antigravity/releases/latest) 下载打包好的 Windows 发布产物：
+可直接前往 [GitHub Releases](https://github.com/Satulalala/Codravity/releases/latest) 下载打包好的 Windows 发布产物：
 
-- `Codravity-0.5.0-win-x64-portable.exe`：单文件便携版 `.exe`（下载即用）
-- `Codravity-0.5.0-win-x64.zip`：免安装绿色压缩包（解压后运行 `Codravity.exe`）
+- `Codravity-0.6.0-win-x64-portable.exe`：单文件便携版 `.exe`（下载即用）
+- `Codravity-0.6.0-win-x64.zip`：免安装绿色压缩包（解压后运行 `Codravity.exe`）
 - `SHA256SUMS.txt`：发布产物 SHA-256 校验文件
 
 首次打开后，点击顶部 **设置 → 账号与连接 → 一键配置 / 修复 Hooks & Skill**（或从源码执行 `npm run install:integrations`）即可启用自动追踪与交接引导。
@@ -22,22 +22,18 @@
 
 ## 界面与核心功能
 
-### 工作台（三栏对称交接桥）
+### 工作台（极简轻量三栏交互）
 
-- **左栏 · Antigravity 近期会话**：支持关键词筛选，展示简洁的会话标题、关联项目、改动文件数与时间。
-- **中栏 · 同步区（Sync Bridge）**：
-  - 直观切换 `Antigravity ⇄ Codex` 同步方向；当前工作区有未提交变更时，按归因来源分组切换。
-  - 关联文件默认折叠展示前 4 条（支持展开全部），支持实时附加交接备注与待办。
-  - 跨 Git worktree 交接前自动比对目标分支和文件哈希，存在分歧时提前预警。
-  - 原子化写入 `<workspace>/.agent-sync/handoff.md` 与 `state.json`（基于 SHA-256 指纹去重），并按配置更新 `<workspace>/.agents/rules/codravity-handoff.md`。
-  - 下方标签页提供 **交接预览**、**同步历史** 与 **变更依据**（Git 指纹 + Hook 事件）。
-- **右栏 · Codex 近期会话**：通过本地 `codex.exe app-server --listen stdio://` 实时拉取近期会话列表，点击按需懒加载对话详情。
+- **工作区上下文状态栏**：位于中间同步区上方，左侧提供 **「同步日志」** 按钮（以固定尺寸悬浮卡片弹窗展示 `交接预览`、`同步历史` 与 `变更依据`，切换无抖动），紧邻当前工作区名称与分支，右侧实时显示 **上次改动端**（`Antigravity` / `Codex` / `双端` / `手动`）与 **同步状态**（`已同步` / `待同步` / `待确认` / `未同步`）。
+- **左栏 · Antigravity 近期会话** & **右栏 · Codex 近期会话**：支持即时搜索筛选；点击会话采用局部激活与工作区详情缓存，频繁切换不卡顿、不抖动。
+- **中栏 · 同步区**：支持一键切换 `Antigravity ⇄ Codex` 方向、按归因来源切换变更分组、关联文件稳定折叠（默认 3 条）、跨 worktree 分支差异预警以及备注实时写入。
 
-### 设置页（完整桌面软件体验）
+### 设置页与更新推送
 
-- **账号与连接**：纯本地只读读取 Codex 登录信息（默认邮箱脱敏显示、订阅计划、认证模式、默认模型与推理深度、CLI 版本、`agent-sync` Skill 状态）以及 Antigravity Hook 环境统计，不读取或展示明文密钥/Token。
-- **个性化与外观**：支持持久化 **浅色 / 深色 / 跟随系统** 主题、**舒适 / 紧凑** 界面密度、单侧近期会话显示条数（`10` / `15` / `20` / `30`）与邮箱脱敏开关。
+- **账号与连接**：纯本地只读展示 Codex 登录信息（默认邮箱脱敏显示、订阅计划、认证模式、默认模型与推理深度、CLI 版本、`agent-sync` Skill 状态）以及 Antigravity Hook 环境统计，不读取或展示明文密钥/Token。
+- **个性化与外观**：支持持久化 **浅色 / 深色 / 跟随系统** 主题、**舒适 / 紧凑** 界面密度、单侧近期会话条数（`10` / `15` / `20` / `30`）与邮箱脱敏开关。
 - **同步与工作区**：支持自动更新 Antigravity 规则、跳过重复变更指纹、同步后自动复制提示词、固定工作区目录管理以及一键打开 `~/.codravity` 数据目录。
+- **自动更新推送与一键下载**：启动时静默检查 GitHub Releases（可在「设置 → 关于 Codravity」开关），发现新版本时触发桌面系统通知并在顶部显示版本提醒胶囊，支持弹窗查看更新日志、忽略该版本或直接将更新包下载到本机「下载」目录。
 
 ---
 
@@ -68,7 +64,7 @@ npm run build:release
 ## 本地目录与文件说明
 
 - **Codravity 本地数据目录**：`~/.codravity`（可通过 `CODRAVITY_DATA_DIR` 自定义）
-  - `settings.json`：主题、密度与同步偏好配置
+  - `settings.json`：主题、密度、同步与自动检查更新配置
   - `antigravity-events.jsonl`：独立 `PostToolUse` / `Stop` Hook 写入的事件日志
   - `console-projects.json`：手动固定的工作区目录列表
 - **Antigravity 全局 Hook**：`~/.gemini/config/hooks.json`（`codravity-tracker`）调用 `node ./scripts/codravity-hook.mjs`

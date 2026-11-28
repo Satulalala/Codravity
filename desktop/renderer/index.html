@@ -8,14 +8,16 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Navigation Bar -->
+    <!-- Slim Single-Row Navigation -->
     <header class="app-nav">
       <div class="brand-lockup">
-        <div class="brand-badge" aria-hidden="true">⇄</div>
-        <div class="brand-text">
-          <span class="brand-name">Codravity</span>
-          <span class="brand-tag">Codex 和 Antigravity 的桥梁</span>
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <path d="M2.5 5.5H12.5M12.5 5.5L9.8 2.8M12.5 5.5L9.8 8.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M13.5 10.5H3.5M3.5 10.5L6.2 7.8M3.5 10.5L6.2 13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
         </div>
+        <span class="brand-name">Codravity</span>
       </div>
 
       <nav class="nav-segmented" aria-label="主导航">
@@ -24,44 +26,30 @@
       </nav>
 
       <div class="nav-utilities">
+        <div id="nav-workbench-tools" class="nav-workbench-tools">
+          <select id="workspace-filter-select" class="select-nav" aria-label="筛选工作区">
+            <option value="">全部项目</option>
+          </select>
+          <button id="add-project-btn" class="icon-btn" type="button" title="添加本地工作区目录" aria-label="添加本地工作区目录">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <path d="M8 3.2V12.8M3.2 8H12.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">刷新</button>
+        <button id="nav-update-pill" class="update-pill hidden" type="button" title="发现新版本，点击查看更新">
+          <span class="mini-dot"></span>
+          <span id="nav-update-label">新版本</span>
+        </button>
         <button id="nav-status-pill" class="status-pill" type="button" title="查看账号与连接状态">
           <span class="status-dot"></span>
-          <span id="nav-status-label">检测中...</span>
+          <span id="nav-status-label">检测中</span>
         </button>
-        <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">刷新</button>
       </div>
     </header>
 
-    <div id="toast" class="toast hidden" role="status"></div>
-
     <!-- View 1: Workbench -->
     <main id="view-workbench" class="view-container active">
-      <div id="setup-nudge" class="setup-nudge hidden">
-        <span>部分本地集成尚未就绪（Antigravity Hook 或 Codex Skill），配置后即可自动记录与交接会话。</span>
-        <div class="nudge-actions">
-          <button id="nudge-quick-install-btn" class="btn btn-primary btn-sm" type="button">立即一键配置</button>
-          <button id="nudge-open-settings-btn" class="btn btn-ghost btn-sm" type="button">前往设置</button>
-        </div>
-      </div>
-
-      <div class="workbench-toolbar">
-        <div class="toolbar-left">
-          <label for="workspace-filter-select" class="toolbar-label">工作区</label>
-          <select id="workspace-filter-select" class="select-control">
-            <option value="">全部项目</option>
-          </select>
-          <button id="add-project-btn" class="btn btn-ghost btn-sm" type="button">+ 添加项目</button>
-        </div>
-
-        <div class="toolbar-right">
-          <span id="workspace-meta-badge" class="meta-badge hidden"></span>
-          <div id="worktree-bar" class="worktree-bar hidden">
-            <label for="target-worktree-select" class="toolbar-label">交接目标 Worktree</label>
-            <select id="target-worktree-select" class="select-control select-compact"></select>
-          </div>
-        </div>
-      </div>
-
       <div class="bridge-grid">
         <!-- Left: Antigravity Recent Sessions -->
         <aside class="session-panel panel-agy">
@@ -69,51 +57,94 @@
             <div class="panel-title-group">
               <span class="agent-dot agent-dot-agy"></span>
               <span class="panel-title">Antigravity</span>
-              <span class="panel-sub">近期会话</span>
             </div>
-            <span id="agy-count" class="count-badge">0</span>
+            <span id="agy-count" class="count-num">0</span>
           </div>
           <div class="panel-search">
-            <input id="agy-search" type="search" class="search-input" placeholder="筛选 Antigravity 会话..." />
+            <input id="agy-search" type="search" class="search-input" placeholder="筛选会话..." />
           </div>
           <div id="agy-sessions-list" class="panel-scroll"></div>
         </aside>
 
-        <!-- Center: Sync Bridge -->
+        <!-- Center: Workspace Context Header + Single Sync Bridge Card -->
         <section class="sync-bridge-panel">
+          <!-- Workspace Header Bar -->
+          <div class="bridge-context-bar">
+            <div class="context-left">
+              <button id="open-sync-log-btn" class="btn-log" type="button" title="查看交接预览、同步历史与变更依据">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4 2.5H10.5L13 5V13.5H4V2.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+                  <path d="M6.2 7.5H10.8M6.2 10H9.6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                </svg>
+                <span>同步日志</span>
+                <span id="sync-log-count" class="log-count hidden">0</span>
+              </button>
+              <span class="context-divider" aria-hidden="true"></span>
+              <span id="context-workspace-name" class="context-ws-name">全部项目</span>
+              <span id="context-workspace-branch" class="context-branch hidden"></span>
+            </div>
+
+            <div class="context-right">
+              <span id="context-last-actor" class="context-indicator">
+                <span class="mini-dot"></span>
+                <span id="context-last-actor-text">上次改动：暂无</span>
+              </span>
+              <span id="context-sync-status" class="context-status">
+                <span class="mini-dot"></span>
+                <span id="context-sync-status-text">未同步</span>
+              </span>
+            </div>
+          </div>
+
+          <div id="setup-nudge" class="setup-nudge hidden">
+            <span>本地 Hook 或 Codex Skill 尚未配置，配置后即可自动记录并交接会话。</span>
+            <div class="nudge-actions">
+              <button id="nudge-quick-install-btn" class="btn btn-primary btn-xs" type="button">一键配置</button>
+              <button id="nudge-open-settings-btn" class="btn btn-ghost btn-xs" type="button">设置</button>
+            </div>
+          </div>
+
           <div class="bridge-scroll">
             <div class="bridge-card">
               <div class="bridge-endpoints">
-                <div id="endpoint-left-badge" class="endpoint-chip endpoint-agy">Antigravity</div>
+                <span id="endpoint-left-badge" class="endpoint-tag endpoint-agy">Antigravity (来源)</span>
                 <button id="direction-switch-btn" class="direction-pill" type="button" title="点击切换同步方向">
                   <span id="direction-switch-label">Antigravity → Codex</span>
-                  <span class="switch-hint">点击切换</span>
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 5.5H13M13 5.5L10.5 3M13 10.5H3M3 10.5L5.5 13" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
                 </button>
-                <div id="endpoint-right-badge" class="endpoint-chip endpoint-codex">Codex</div>
+                <span id="endpoint-right-badge" class="endpoint-tag endpoint-codex">Codex (目标)</span>
               </div>
 
-              <div id="change-groups-bar" class="change-groups-bar hidden"></div>
+              <div id="bridge-controls-row" class="bridge-controls-row hidden">
+                <div id="change-groups-bar" class="change-groups-bar"></div>
+                <div id="worktree-bar" class="worktree-bar hidden">
+                  <label for="target-worktree-select" class="field-caption">目标 Worktree</label>
+                  <select id="target-worktree-select" class="select-compact"></select>
+                </div>
+              </div>
 
               <div class="bridge-summary-block">
-                <div class="bridge-title-row">
-                  <h2 id="bridge-source-title" class="bridge-title">选择左侧或右侧任意会话开始同步</h2>
-                </div>
-                <div id="bridge-source-meta" class="bridge-meta">在两侧点击会话，系统会自动加载对应工作区状态与交接预览。</div>
+                <h2 id="bridge-source-title" class="bridge-title">选择左侧或右侧会话开始同步</h2>
+                <div id="bridge-source-meta" class="bridge-meta">在两侧列表选择会话后，这里将汇总当前工作区改动与交接上下文。</div>
                 <p id="bridge-source-summary" class="bridge-summary hidden"></p>
               </div>
 
               <div id="worktree-warning" class="warn-banner hidden"></div>
 
-              <div id="bridge-files-section" class="files-section hidden">
+              <div id="bridge-files-section" class="files-section">
                 <div class="files-header">
                   <span id="bridge-files-count" class="files-title">关联文件 (0)</span>
                   <button id="toggle-files-btn" class="btn-link hidden" type="button">展开全部</button>
                 </div>
-                <div id="bridge-files-list" class="files-list"></div>
+                <div id="bridge-files-list" class="files-list">
+                  <div class="files-empty">当前工作区无未提交改动，将基于所选会话生成交接上下文</div>
+                </div>
               </div>
 
               <div id="ambiguous-bar" class="ambiguous-bar hidden">
-                <div class="ambiguous-hint">检测到双端或手动改动，请确认同步方向并可选关联最近会话：</div>
+                <div class="ambiguous-hint">检测到双端或手动改动，请确认方向并可选关联会话：</div>
                 <div class="ambiguous-grid">
                   <select id="ambiguous-direction-select" class="select-control">
                     <option value="antigravity-to-codex">Antigravity → Codex</option>
@@ -126,37 +157,16 @@
               </div>
 
               <div class="note-field">
-                <label for="custom-notes-input" class="field-label">交接备注 / 待办（可选，实时写入预览）</label>
-                <textarea id="custom-notes-input" rows="2" placeholder="例如：已完成登录主流程验证，请继续排查窄屏样式..."></textarea>
+                <label for="custom-notes-input" class="field-label">交接备注 / 待办（可选）</label>
+                <textarea id="custom-notes-input" rows="2" placeholder="补充交接说明、已测范围或下一步待办..."></textarea>
               </div>
 
               <div class="bridge-actions">
                 <button id="sync-primary-btn" class="btn btn-primary" type="button" disabled>同步到 Codex →</button>
                 <div class="bridge-secondary-actions">
-                  <button id="copy-prompt-btn" class="btn btn-secondary" type="button" disabled>复制交接提示</button>
-                  <button id="open-handoff-btn" class="btn btn-ghost" type="button" disabled>打开 handoff.md</button>
+                  <button id="copy-prompt-btn" class="btn btn-secondary" type="button" disabled>复制提示</button>
+                  <button id="open-handoff-btn" class="btn btn-ghost" type="button" disabled>打开文件</button>
                 </div>
-              </div>
-            </div>
-
-            <!-- Secondary Details Card -->
-            <div class="bridge-details-card">
-              <div class="details-tabs" id="detail-tabs">
-                <button type="button" class="detail-tab active" data-tab="preview">交接预览</button>
-                <button type="button" class="detail-tab" data-tab="history">同步历史</button>
-                <button type="button" class="detail-tab" data-tab="evidence">变更依据</button>
-              </div>
-
-              <div id="tab-preview" class="detail-panel active">
-                <pre id="handoff-preview-code" class="preview-code">在左侧（Antigravity）或右侧（Codex）选择一条会话，即可在此预览 `.agent-sync/handoff.md`。</pre>
-              </div>
-
-              <div id="tab-history" class="detail-panel">
-                <div id="history-list" class="details-list"></div>
-              </div>
-
-              <div id="tab-evidence" class="detail-panel">
-                <div id="evidence-list" class="details-list"></div>
               </div>
             </div>
           </div>
@@ -168,12 +178,11 @@
             <div class="panel-title-group">
               <span class="agent-dot agent-dot-codex"></span>
               <span class="panel-title">Codex</span>
-              <span class="panel-sub">近期会话</span>
             </div>
-            <span id="codex-count" class="count-badge">0</span>
+            <span id="codex-count" class="count-num">0</span>
           </div>
           <div class="panel-search">
-            <input id="codex-search" type="search" class="search-input" placeholder="筛选 Codex 会话..." />
+            <input id="codex-search" type="search" class="search-input" placeholder="筛选会话..." />
           </div>
           <div id="codex-sessions-list" class="panel-scroll"></div>
         </aside>
@@ -280,7 +289,7 @@
                   <div class="setting-label">工作台单侧近期会话条数</div>
                   <div class="setting-desc">控制工作台左右两栏加载的近期会话数量</div>
                 </div>
-                <select id="setting-session-limit" class="select-control select-compact">
+                <select id="setting-session-limit" class="select-control select-limit">
                   <option value="10">10 条</option>
                   <option value="15">15 条</option>
                   <option value="20">20 条</option>
@@ -377,9 +386,14 @@
 
             <div class="card about-card">
               <div class="about-hero">
-                <div class="brand-badge large" aria-hidden="true">⇄</div>
+                <div class="brand-badge large" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 16 16" fill="none">
+                    <path d="M2.5 5.5H12.5M12.5 5.5L9.8 2.8M12.5 5.5L9.8 8.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M13.5 10.5H3.5M3.5 10.5L6.2 7.8M3.5 10.5L6.2 13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
                 <div>
-                  <h3 style="margin: 0 0 4px;">Codravity v0.5.0</h3>
+                  <h3 id="about-version-title" style="margin: 0 0 4px;">Codravity v0.6.0</h3>
                   <div class="card-sub">Codex 和 Antigravity 的桥梁 · Local-first Desktop Bridge</div>
                 </div>
               </div>
@@ -394,7 +408,32 @@
                 </div>
                 <div class="about-point">
                   <strong>开源协议</strong>
-                  <span>MIT License · GitHub: Satulalala/codex-history-antigravity</span>
+                  <span>MIT License · GitHub: Satulalala/Codravity</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card setting-rows">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">启动时自动检查 GitHub 新版本</div>
+                  <div class="setting-desc">检测到新的 GitHub Release 时发送系统通知并在顶部提示</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-auto-check-updates" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">版本与更新推送</div>
+                  <div id="update-status-text" class="setting-desc">当前版本 v0.6.0</div>
+                </div>
+                <div class="button-row">
+                  <button id="check-update-btn" class="btn btn-primary btn-sm" type="button">检查更新</button>
+                  <button id="open-update-modal-btn" class="btn btn-secondary btn-sm hidden" type="button">查看更新详情</button>
+                  <button id="open-releases-btn" class="btn btn-ghost btn-sm" type="button">GitHub Releases</button>
                 </div>
               </div>
             </div>
@@ -402,6 +441,79 @@
         </section>
       </div>
     </main>
+
+    <!-- Sync Log Card Modal -->
+    <div id="sync-log-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-workspace-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <span class="modal-title" id="modal-workspace-title">同步日志</span>
+          </div>
+          <div class="modal-actions">
+            <button id="modal-copy-btn" class="btn btn-ghost btn-xs" type="button" disabled>复制预览</button>
+            <button id="modal-open-btn" class="btn btn-ghost btn-xs" type="button" disabled>打开文件</button>
+            <button id="close-sync-log-btn" class="icon-btn" type="button" aria-label="关闭同步日志">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="details-tabs" id="detail-tabs">
+          <button type="button" class="detail-tab active" data-tab="preview">交接预览</button>
+          <button type="button" class="detail-tab" data-tab="history">同步历史</button>
+          <button type="button" class="detail-tab" data-tab="evidence">变更依据</button>
+        </div>
+
+        <div class="modal-body">
+          <div id="tab-preview" class="detail-panel active">
+            <pre id="handoff-preview-code" class="preview-code">选择工作区或会话后即可预览 `.agent-sync/handoff.md`。</pre>
+          </div>
+
+          <div id="tab-history" class="detail-panel">
+            <div id="history-list" class="details-list"></div>
+          </div>
+
+          <div id="tab-evidence" class="detail-panel">
+            <div id="evidence-list" class="details-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Update Card Modal -->
+    <div id="update-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+      <div class="modal-card modal-card-sm">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <span class="modal-title" id="update-modal-title">发现新版本</span>
+          </div>
+          <div class="modal-actions">
+            <button id="close-update-modal-btn" class="icon-btn" type="button" aria-label="关闭更新窗口">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="modal-body update-modal-body">
+          <div id="update-version-badge" class="update-version-row"></div>
+          <div id="update-asset-meta" class="card-sub"></div>
+          <pre id="update-release-notes" class="preview-code"></pre>
+        </div>
+        <div class="modal-footer">
+          <button id="dismiss-update-btn" class="btn btn-ghost btn-sm" type="button">忽略此版本</button>
+          <div class="button-row">
+            <button id="update-open-release-btn" class="btn btn-secondary btn-sm" type="button">打开发布页</button>
+            <button id="download-update-btn" class="btn btn-primary btn-sm" type="button">下载更新包</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Zero-Shift Toast -->
+    <div id="toast" class="toast hidden" role="status"></div>
   </div>
   <script src="./app.js"></script>
 </body>

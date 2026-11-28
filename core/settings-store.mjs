@@ -15,7 +15,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   updateAntigravityRule: true,
   skipDuplicateFingerprint: true,
   autoCopyPromptAfterSync: false,
+  autoCheckUpdates: true,
+  dismissedUpdateVersion: null,
 });
+
+function normalizeDismissedVersion(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 40);
+  return trimmed || null;
+}
 
 /**
  * Validate and normalize user personalization settings against supported values.
@@ -32,6 +40,10 @@ export function normalizeSettings(raw) {
     updateAntigravityRule: typeof src.updateAntigravityRule === 'boolean' ? src.updateAntigravityRule : DEFAULT_SETTINGS.updateAntigravityRule,
     skipDuplicateFingerprint: typeof src.skipDuplicateFingerprint === 'boolean' ? src.skipDuplicateFingerprint : DEFAULT_SETTINGS.skipDuplicateFingerprint,
     autoCopyPromptAfterSync: typeof src.autoCopyPromptAfterSync === 'boolean' ? src.autoCopyPromptAfterSync : DEFAULT_SETTINGS.autoCopyPromptAfterSync,
+    autoCheckUpdates: typeof src.autoCheckUpdates === 'boolean' ? src.autoCheckUpdates : DEFAULT_SETTINGS.autoCheckUpdates,
+    dismissedUpdateVersion: src.dismissedUpdateVersion === null
+      ? null
+      : (src.dismissedUpdateVersion !== undefined ? normalizeDismissedVersion(src.dismissedUpdateVersion) : DEFAULT_SETTINGS.dismissedUpdateVersion),
   };
 }
 

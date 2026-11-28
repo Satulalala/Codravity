@@ -18,12 +18,20 @@ contextBridge.exposeInMainWorld('codravityApi', {
   loadCodexSessionDetail: threadId => ipcRenderer.invoke('codex:sessionDetail', threadId),
   previewSync: payload => ipcRenderer.invoke('sync:preview', payload),
   runSync: payload => ipcRenderer.invoke('sync:run', payload),
+  checkForUpdates: opts => ipcRenderer.invoke('update:check', opts),
+  downloadUpdate: payload => ipcRenderer.invoke('update:download', payload),
   openPath: targetPath => ipcRenderer.invoke('shell:openPath', targetPath),
+  openExternal: url => ipcRenderer.invoke('shell:openExternal', url),
   copyText: text => ipcRenderer.invoke('clipboard:write', text),
   notifyReady: summary => ipcRenderer.send('console:ready', summary),
   onWorkspaceChanged: listener => {
     const wrapped = (_event, data) => listener(data);
     ipcRenderer.on('workspace:changed', wrapped);
     return () => ipcRenderer.removeListener('workspace:changed', wrapped);
+  },
+  onOpenUpdateModal: listener => {
+    const wrapped = (_event, data) => listener(data);
+    ipcRenderer.on('update:openModal', wrapped);
+    return () => ipcRenderer.removeListener('update:openModal', wrapped);
   },
 });
