@@ -31,14 +31,26 @@ const state = {
   updateModalOpen: false,
   checkingUpdate: false,
   downloadingUpdate: false,
+  syncingAll: false,
+  livePollInFlight: false,
+  lastAgySig: '',
+  lastCodexSig: '',
+  lastProjectSig: '',
+  lastMonitorAt: null,
 };
 
 let toastTimer = null;
+let livePollTimer = null;
+let liveActivityDebounce = null;
 const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 const el = {
   navTabs: document.querySelectorAll('.nav-tab'),
   navWorkbenchTools: document.getElementById('nav-workbench-tools'),
+  syncAllBtn: document.getElementById('sync-all-btn'),
+  syncAllLabel: document.getElementById('sync-all-label'),
+  liveMonitorPill: document.getElementById('live-monitor-pill'),
+  liveMonitorLabel: document.getElementById('live-monitor-label'),
   navUpdatePill: document.getElementById('nav-update-pill'),
   navUpdateLabel: document.getElementById('nav-update-label'),
   navStatusPill: document.getElementById('nav-status-pill'),
@@ -86,7 +98,8 @@ const el = {
   ambiguousDirectionSelect: document.getElementById('ambiguous-direction-select'),
   ambiguousSessionSelect: document.getElementById('ambiguous-session-select'),
   customNotesInput: document.getElementById('custom-notes-input'),
-  syncPrimaryBtn: document.getElementById('sync-primary-btn'),
+  syncAgyToCodexBtn: document.getElementById('sync-agy-to-codex-btn'),
+  syncCodexToAgyBtn: document.getElementById('sync-codex-to-agy-btn'),
   copyPromptBtn: document.getElementById('copy-prompt-btn'),
   openHandoffBtn: document.getElementById('open-handoff-btn'),
   syncLogModal: document.getElementById('sync-log-modal'),
@@ -108,6 +121,8 @@ const el = {
   densitySegmented: document.getElementById('density-segmented'),
   settingSessionLimit: document.getElementById('setting-session-limit'),
   settingMaskEmail: document.getElementById('setting-mask-email'),
+  settingLiveMonitor: document.getElementById('setting-live-monitor'),
+  settingLiveInterval: document.getElementById('setting-live-interval'),
   settingUpdateRule: document.getElementById('setting-update-rule'),
   settingSkipDup: document.getElementById('setting-skip-dup'),
   settingAutoCopy: document.getElementById('setting-auto-copy'),
@@ -162,6 +177,18 @@ function cacheKey(ws) {
   return String(ws || '').trim().toLowerCase();
 }
 
+function renderLiveMonitorPill() {
+  if (!el.liveMonitorPill) return;
+  const enabled = state.settings?.liveMonitorEnabled !== false;
+  const interval = state.settings?.liveMonitorIntervalSec || 3;
+  el.liveMonitorPill.classList.toggle('active', enabled);
+  el.liveMonitorLabel.textContent = enabled ? '实时监控' : '监控已暂停';
+  const lastText = state.lastMonitorAt ? ` · 最近检测 ${formatTime(state.lastMonitorAt)}` : '';
+  el.liveMonitorPill.title = enabled
+    ? `实时动态监控已开启（每 ${interval} 秒自动追踪会话日志与工作区改动${lastText}），点击可暂停`
+    : '实时动态监控已暂停，点击恢复自动追踪';
+}
+
 function applyAppearance(settings) {
   if (!settings) return;
   const resolvedTheme = settings.theme === 'system'
@@ -178,12 +205,16 @@ function applyAppearance(settings) {
   }
   el.settingSessionLimit.value = String(settings.sessionLimit || 15);
   el.settingMaskEmail.checked = Boolean(settings.maskAccountEmail);
+  if (el.settingLiveMonitor) el.settingLiveMonitor.checked = settings.liveMonitorEnabled !== false;
+  if (el.settingLiveInterval) el.settingLiveInterval.value = String(settings.liveMonitorIntervalSec || 3);
   el.settingUpdateRule.checked = Boolean(settings.updateAntigravityRule);
   el.settingSkipDup.checked = Boolean(settings.skipDuplicateFingerprint);
   el.settingAutoCopy.checked = Boolean(settings.autoCopyPromptAfterSync);
   if (el.settingAutoCheckUpdates) {
     el.settingAutoCheckUpdates.checked = Boolean(settings.autoCheckUpdates);
   }
+  renderLiveMonitorPill();
+  restartLiveMonitor();
 }
 
 systemDarkQuery.addEventListener('change', () => {
@@ -201,6 +232,8 @@ function setView(viewName) {
   if (state.activeView === 'settings') {
     setLogModalOpen(false);
     refreshAccountsAndCustomProjects();
+  } else {
+    scheduleLivePoll(120);
   }
 }
 
@@ -322,23 +355,28 @@ function getSelectedChangeCard() {
   return cards.find(c => c.id === state.selectedChangeGroupId) || null;
 }
 
-function buildActiveSyncPayload() {
+function buildActiveSyncPayload(directionOverride = null) {
+  const detail = state.projectDetail;
   const session = state.selectedSession;
   const card = getSelectedChangeCard();
-  const workspace = session?.workspace || state.projectDetail?.workspace || state.activeWorkspace;
+  const workspace = session?.workspace || detail?.workspace || state.activeWorkspace;
   if (!workspace) return null;
 
   if (card) {
-    let direction = card.direction || state.direction;
+    let direction = directionOverride || card.direction || state.direction;
     let chosenSession = card.session || session || null;
     if (card.status === 'pending_confirmation') {
-      direction = el.ambiguousDirectionSelect.value || state.direction;
+      direction = directionOverride || el.ambiguousDirectionSelect.value || state.direction;
       const chosenKey = el.ambiguousSessionSelect.value;
       if (chosenKey) {
         chosenSession = (card.candidateSessions || []).find(s => `${s.agent}:${s.id}` === chosenKey) || chosenSession;
       } else {
         chosenSession = null;
       }
+    } else if (directionOverride && card.direction !== directionOverride) {
+      chosenSession = directionOverride === 'antigravity-to-codex'
+        ? (detail?.antigravitySessions?.[0] || session || chosenSession)
+        : (detail?.codexSessions?.[0] || session || chosenSession);
     }
     return {
       workspace,
@@ -353,19 +391,27 @@ function buildActiveSyncPayload() {
     };
   }
 
-  if (!session) return null;
-  const files = (session.filesChanged || []).map(fp => ({ relPath: fp, gitStatus: 'M' }));
+  const direction = directionOverride || state.direction;
+  const matchingSide = direction === 'antigravity-to-codex' ? 'antigravity' : 'codex';
+  const activeSession = (session && state.selectedSide === matchingSide)
+    ? session
+    : (matchingSide === 'antigravity'
+      ? (detail?.antigravitySessions?.[0] || session || null)
+      : (detail?.codexSessions?.[0] || session || null));
+
+  const files = (activeSession?.filesChanged || detail?.gitState?.changedFiles || [])
+    .map(f => (typeof f === 'string' ? { relPath: f, gitStatus: 'M' } : f));
   return {
     workspace,
     targetWorkspace: state.targetWorktree || workspace,
-    direction: state.direction,
-    sourceAgent: state.direction === 'antigravity-to-codex' ? 'Antigravity' : 'Codex',
-    session,
+    direction,
+    sourceAgent: direction === 'antigravity-to-codex' ? 'Antigravity' : 'Codex',
+    session: activeSession,
     files,
-    changeFingerprint: state.projectDetail?.gitState?.changedFiles?.length
-      ? state.projectDetail.gitState.changeFingerprint
-      : `session:${session.id}:${session.updatedAt || 0}`,
-    reason: session.lastUserInput || session.title || '',
+    changeFingerprint: detail?.gitState?.changedFiles?.length
+      ? detail.gitState.changeFingerprint
+      : (activeSession ? `session:${activeSession.id}:${activeSession.updatedAt || 0}` : ''),
+    reason: activeSession?.lastUserInput || activeSession?.title || '',
     customNotes: el.customNotesInput.value.trim(),
   };
 }
@@ -620,10 +666,15 @@ async function refreshPreviewAndBridge(seq = state.selectionSeq) {
   el.directionSwitchLabel.textContent = isAgyToCodex ? 'Antigravity → Codex' : 'Codex → Antigravity';
   el.endpointLeftBadge.textContent = isAgyToCodex ? 'Antigravity (来源)' : 'Antigravity (目标)';
   el.endpointRightBadge.textContent = isAgyToCodex ? 'Codex (目标)' : 'Codex (来源)';
-  el.syncPrimaryBtn.textContent = isAgyToCodex ? '同步到 Codex →' : '← 同步到 Antigravity';
-  el.syncPrimaryBtn.disabled = !payload;
-  el.copyPromptBtn.disabled = !payload;
-  el.modalCopyBtn.disabled = !payload;
+
+  const canSync = Boolean(payload);
+  el.syncAgyToCodexBtn.disabled = !canSync;
+  el.syncCodexToAgyBtn.disabled = !canSync;
+  el.syncAgyToCodexBtn.classList.toggle('is-active', canSync && isAgyToCodex);
+  el.syncCodexToAgyBtn.classList.toggle('is-active', canSync && !isAgyToCodex);
+
+  el.copyPromptBtn.disabled = !canSync;
+  el.modalCopyBtn.disabled = !canSync;
 
   const handoffExists = Boolean(state.projectDetail?.handoff?.handoffExists);
   el.openHandoffBtn.disabled = !handoffExists;
@@ -656,8 +707,29 @@ async function refreshPreviewAndBridge(seq = state.selectionSeq) {
   }
 }
 
+function computeSessionsSignature(sessions, side) {
+  if (!Array.isArray(sessions)) return '';
+  if (side === 'antigravity') {
+    return sessions.map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.filesChanged?.length || 0}`).join('|');
+  }
+  return sessions.map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.gitBranch || ''}`).join('|');
+}
+
+function computeProjectSignature(detail) {
+  if (!detail) return '';
+  return [
+    detail.gitState?.changeFingerprint || '',
+    detail.workspaceSummary?.lastModifiedAgent || '',
+    detail.workspaceSummary?.syncStatus || '',
+    detail.handoff?.history?.[0]?.syncedAt || '',
+    detail.hookEvents?.[0]?.timestampMs || 0,
+    detail.attribution?.cards?.length || 0,
+  ].join('|');
+}
+
 function applyProjectDetail(detail, session) {
   state.projectDetail = detail;
+  state.lastProjectSig = computeProjectSignature(detail);
   if (detail?.workspace) state.targetWorktree = detail.workspace;
   const matchedCard = detail
     ? (detail.attribution?.cards || []).find(c => c.session?.id === session?.id)
@@ -839,6 +911,8 @@ async function loadSessionsForWorkspace(workspace) {
   const res = await api.listRecentSessions({ workspace: workspace || null });
   state.agySessions = res.antigravitySessions || [];
   state.codexSessions = res.codexSessions || [];
+  state.lastAgySig = computeSessionsSignature(state.agySessions, 'antigravity');
+  state.lastCodexSig = computeSessionsSignature(state.codexSessions, 'codex');
   renderStatus(res.env);
   renderSessionColumn(el.agySessionsList, state.agySessions, 'antigravity', state.agySearch, el.agyCount);
   renderSessionColumn(el.codexSessionsList, state.codexSessions, 'codex', state.codexSearch, el.codexCount);
@@ -983,8 +1057,12 @@ el.toggleFilesBtn.addEventListener('click', () => {
   renderBridgeCardContent();
 });
 
-el.syncPrimaryBtn.addEventListener('click', async () => {
-  const payload = buildActiveSyncPayload();
+async function runDirectionalSync(targetDirection) {
+  state.direction = targetDirection;
+  if (!el.ambiguousBar.classList.contains('hidden')) {
+    el.ambiguousDirectionSelect.value = targetDirection;
+  }
+  const payload = buildActiveSyncPayload(targetDirection);
   if (!payload) return;
   try {
     const res = await api.runSync(payload);
@@ -1006,6 +1084,34 @@ el.syncPrimaryBtn.addEventListener('click', async () => {
     }
   } catch (error) {
     showToast(`同步失败：${error.message}`, 'error');
+  }
+}
+
+el.syncAgyToCodexBtn.addEventListener('click', () => runDirectionalSync('antigravity-to-codex'));
+el.syncCodexToAgyBtn.addEventListener('click', () => runDirectionalSync('codex-to-antigravity'));
+
+el.syncAllBtn.addEventListener('click', async () => {
+  if (state.syncingAll) return;
+  state.syncingAll = true;
+  el.syncAllBtn.disabled = true;
+  el.syncAllLabel.textContent = '同步中...';
+  try {
+    const res = await api.runSyncAll({ limit: 15 });
+    await refreshAllData();
+    const parts = [`更新 ${res.syncedCount} 个`];
+    if (res.skippedDuplicateCount > 0) parts.push(`跳过已同步 ${res.skippedDuplicateCount} 个`);
+    if (res.skippedUnattributedCount > 0) parts.push(`忽略无会话 ${res.skippedUnattributedCount} 个`);
+    if (res.errorCount > 0) parts.push(`失败 ${res.errorCount} 个`);
+    showToast(
+      `已完成一键同步（共检测 ${res.totalChecked} 个近期工作区：${parts.join('，')}）。`,
+      res.errorCount > 0 ? 'error' : (res.syncedCount > 0 ? 'success' : 'info'),
+    );
+  } catch (error) {
+    showToast(`一键同步失败：${error.message}`, 'error');
+  } finally {
+    state.syncingAll = false;
+    el.syncAllBtn.disabled = false;
+    el.syncAllLabel.textContent = '一键同步全部';
   }
 });
 
@@ -1086,6 +1192,24 @@ for (const btn of el.densitySegmented.querySelectorAll('.seg-btn')) {
 }
 el.settingSessionLimit.addEventListener('change', () => updateSetting({ sessionLimit: Number(el.settingSessionLimit.value) }));
 el.settingMaskEmail.addEventListener('change', () => updateSetting({ maskAccountEmail: el.settingMaskEmail.checked }));
+if (el.settingLiveMonitor) {
+  el.settingLiveMonitor.addEventListener('change', () => updateSetting({ liveMonitorEnabled: el.settingLiveMonitor.checked }));
+}
+if (el.settingLiveInterval) {
+  el.settingLiveInterval.addEventListener('change', () => updateSetting({ liveMonitorIntervalSec: Number(el.settingLiveInterval.value) }));
+}
+if (el.liveMonitorPill) {
+  el.liveMonitorPill.addEventListener('click', async () => {
+    const nextEnabled = state.settings?.liveMonitorEnabled === false;
+    await updateSetting({ liveMonitorEnabled: nextEnabled });
+    showToast(
+      nextEnabled
+        ? `已恢复实时动态监控（每 ${state.settings?.liveMonitorIntervalSec || 3} 秒自动追踪）。`
+        : '已暂停实时动态监控，可随时点击恢复。',
+      'info',
+    );
+  });
+}
 el.settingUpdateRule.addEventListener('change', () => updateSetting({ updateAntigravityRule: el.settingUpdateRule.checked }));
 el.settingSkipDup.addEventListener('change', () => updateSetting({ skipDuplicateFingerprint: el.settingSkipDup.checked }));
 el.settingAutoCopy.addEventListener('change', () => updateSetting({ autoCopyPromptAfterSync: el.settingAutoCopy.checked }));
@@ -1109,7 +1233,7 @@ function setUpdateModalOpen(isOpen) {
 }
 
 function renderUpdateStatus() {
-  const curVersion = state.appInfo?.version || '0.6.0';
+  const curVersion = state.appInfo?.version || '0.7.0';
   const info = state.updateInfo;
   const dismissed = state.settings?.dismissedUpdateVersion;
 
@@ -1168,7 +1292,7 @@ async function runUpdateCheck({ notify = false, manual = false } = {}) {
       } else if (res.hasUpdate) {
         setUpdateModalOpen(true);
       } else {
-        showToast(`当前 v${state.appInfo?.version || '0.6.0'} 已是最新版本。`, 'info');
+        showToast(`当前 v${state.appInfo?.version || '0.7.0'} 已是最新版本。`, 'info');
       }
     }
   } catch (error) {
@@ -1230,6 +1354,168 @@ el.downloadUpdateBtn.addEventListener('click', async () => {
   }
 });
 
+function restartLiveMonitor() {
+  if (livePollTimer) {
+    clearInterval(livePollTimer);
+    livePollTimer = null;
+  }
+  if (!state.settings?.liveMonitorEnabled || state.appInfo?.isSmokeMode) return;
+  const intervalMs = Math.max(2000, (Number(state.settings?.liveMonitorIntervalSec) || 3) * 1000);
+  livePollTimer = setInterval(() => {
+    runLiveMonitorTick('interval');
+  }, intervalMs);
+}
+
+function scheduleLivePoll(delayMs = 350) {
+  if (!state.settings?.liveMonitorEnabled || state.appInfo?.isSmokeMode) return;
+  if (liveActivityDebounce) clearTimeout(liveActivityDebounce);
+  liveActivityDebounce = setTimeout(() => {
+    liveActivityDebounce = null;
+    runLiveMonitorTick('fs-event');
+  }, delayMs);
+}
+
+async function runLiveMonitorTick(_trigger = 'interval') {
+  if (
+    state.livePollInFlight
+    || state.syncingAll
+    || state.appInfo?.isSmokeMode
+    || !state.settings?.liveMonitorEnabled
+    || document.hidden
+    || state.activeView !== 'workbench'
+  ) {
+    return;
+  }
+
+  state.livePollInFlight = true;
+  const seqBefore = state.selectionSeq;
+  const activeWsSnapshot = state.activeWorkspace || '';
+  const inspectedWs = state.selectedSession?.workspace || state.projectDetail?.workspace || activeWsSnapshot || null;
+
+  try {
+    const snap = await api.getLiveSnapshot({
+      activeWorkspace: activeWsSnapshot || null,
+      inspectedWorkspace: inspectedWs,
+    });
+    if (!snap || seqBefore !== state.selectionSeq || activeWsSnapshot !== (state.activeWorkspace || '')) {
+      return;
+    }
+
+    state.lastMonitorAt = snap.timestamp || Date.now();
+    renderLiveMonitorPill();
+    if (snap.env) renderStatus(snap.env);
+
+    // Diff left Antigravity session list without losing scroll position
+    if (snap.agySignature !== state.lastAgySig) {
+      const prevScroll = el.agySessionsList.scrollTop;
+      state.agySessions = snap.antigravitySessions || [];
+      state.lastAgySig = snap.agySignature;
+      if (state.selectedSide === 'antigravity' && state.selectedSession?.id) {
+        const freshSelected = state.agySessions.find(s => s.id === state.selectedSession.id);
+        if (freshSelected) state.selectedSession = freshSelected;
+      }
+      renderSessionColumn(el.agySessionsList, state.agySessions, 'antigravity', state.agySearch, el.agyCount);
+      el.agySessionsList.scrollTop = prevScroll;
+    }
+
+    // Diff right Codex session list while preserving loaded turn details
+    let selectedCodexUpdated = false;
+    if (snap.codexSignature !== state.lastCodexSig) {
+      const prevScroll = el.codexSessionsList.scrollTop;
+      const existingById = new Map(state.codexSessions.map(s => [s.id, s]));
+      state.codexSessions = (snap.codexSessions || []).map(fresh => {
+        const prev = existingById.get(fresh.id);
+        if (prev?.detailLoaded && prev.updatedAt === fresh.updatedAt) {
+          return {
+            ...fresh,
+            detailLoaded: true,
+            lastUserInput: prev.lastUserInput,
+            summaryExcerpt: prev.summaryExcerpt,
+            filesChanged: prev.filesChanged,
+            commands: prev.commands,
+          };
+        }
+        return fresh;
+      });
+      state.lastCodexSig = snap.codexSignature;
+      if (state.selectedSide === 'codex' && state.selectedSession?.id) {
+        const freshSelected = state.codexSessions.find(s => s.id === state.selectedSession.id);
+        if (freshSelected) {
+          selectedCodexUpdated = !freshSelected.detailLoaded;
+          state.selectedSession = freshSelected;
+        }
+      }
+      renderSessionColumn(el.codexSessionsList, state.codexSessions, 'codex', state.codexSearch, el.codexCount);
+      el.codexSessionsList.scrollTop = prevScroll;
+    }
+
+    // Refresh workspace filter options lazily only if a new workspace appeared
+    const allSeenWorkspaces = [...state.agySessions, ...state.codexSessions]
+      .map(s => s.workspace)
+      .filter(Boolean);
+    const hasNewWorkspace = allSeenWorkspaces.some(
+      ws => !state.projects.some(p => cacheKey(p.workspace) === cacheKey(ws)),
+    );
+    if (hasNewWorkspace) {
+      try {
+        const projRes = await api.listProjects();
+        if (seqBefore === state.selectionSeq && projRes?.projects) {
+          state.projects = projRes.projects;
+          renderWorkspaceOptions();
+        }
+      } catch {
+        // Non-fatal project filter refresh error
+      }
+    }
+
+    if (selectedCodexUpdated && state.selectedSession?.id) {
+      try {
+        const detail = await api.loadCodexSessionDetail(state.selectedSession.id);
+        if (seqBefore === state.selectionSeq) {
+          Object.assign(state.selectedSession, detail);
+          renderBridgeCardContent();
+        }
+      } catch {
+        // Keep lightweight metadata
+      }
+    }
+
+    // Auto-select newest session if Workbench started completely empty
+    if (!state.selectedSession && (state.agySessions.length > 0 || state.codexSessions.length > 0)) {
+      const firstAgy = state.agySessions.find(s => s.workspace) || state.agySessions[0];
+      const firstCodex = state.codexSessions.find(s => s.workspace) || state.codexSessions[0];
+      if (firstAgy && (!firstCodex || (firstAgy.updatedAt || 0) >= (firstCodex.updatedAt || 0))) {
+        await selectSession('antigravity', firstAgy);
+      } else if (firstCodex) {
+        await selectSession('codex', firstCodex);
+      }
+      return;
+    }
+
+    // Diff center workspace detail without clearing custom notes or collapsing files
+    if (snap.projectDetail && snap.projectSignature !== state.lastProjectSig) {
+      const prevExpanded = state.filesExpanded;
+      const prevGroupId = state.selectedChangeGroupId;
+      state.projectDetailCache.set(cacheKey(snap.projectDetail.workspace), snap.projectDetail);
+      state.projectDetail = snap.projectDetail;
+      state.lastProjectSig = snap.projectSignature;
+      if (prevGroupId && (snap.projectDetail.attribution?.cards || []).some(c => c.id === prevGroupId)) {
+        state.selectedChangeGroupId = prevGroupId;
+      }
+      state.filesExpanded = prevExpanded;
+      renderWorkspaceContextBar();
+      renderBridgeControlsAndWorktrees();
+      renderBridgeCardContent();
+      renderModalLogs();
+      await refreshPreviewAndBridge(seqBefore);
+    }
+  } catch {
+    // Keep background polling silent so intermittent local IO never spams toasts
+  } finally {
+    state.livePollInFlight = false;
+  }
+}
+
 api.onOpenUpdateModal(info => {
   if (info) state.updateInfo = info;
   renderUpdateStatus();
@@ -1241,7 +1527,19 @@ api.onWorkspaceChanged(ev => {
   state.projectDetailCache.delete(cacheKey(ev.workspace));
   if (state.activeView === 'workbench' && state.selectedSession?.workspace
     && cacheKey(ev.workspace) === cacheKey(state.selectedSession.workspace)) {
-    selectSession(state.selectedSide, state.selectedSession);
+    scheduleLivePoll(320);
+  }
+});
+
+api.onMonitorActivity(() => {
+  if (state.activeView === 'workbench') {
+    scheduleLivePoll(320);
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.settings?.liveMonitorEnabled && state.activeView === 'workbench') {
+    runLiveMonitorTick('visibility');
   }
 });
 

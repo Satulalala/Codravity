@@ -5,6 +5,7 @@ import { writeFileAtomic } from './fs-utils.mjs';
 const VALID_THEMES = new Set(['light', 'dark', 'system']);
 const VALID_DENSITIES = new Set(['comfortable', 'compact']);
 const VALID_LIMITS = new Set([10, 15, 20, 30]);
+const VALID_MONITOR_INTERVALS = new Set([3, 5, 10]);
 
 export const DEFAULT_SETTINGS = Object.freeze({
   version: 1,
@@ -16,6 +17,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   skipDuplicateFingerprint: true,
   autoCopyPromptAfterSync: false,
   autoCheckUpdates: true,
+  liveMonitorEnabled: true,
+  liveMonitorIntervalSec: 3,
   dismissedUpdateVersion: null,
 });
 
@@ -31,6 +34,7 @@ function normalizeDismissedVersion(raw) {
 export function normalizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const sessionLimitNum = Number(src.sessionLimit);
+  const monitorIntervalNum = Number(src.liveMonitorIntervalSec);
   return {
     version: 1,
     theme: VALID_THEMES.has(src.theme) ? src.theme : DEFAULT_SETTINGS.theme,
@@ -41,6 +45,8 @@ export function normalizeSettings(raw) {
     skipDuplicateFingerprint: typeof src.skipDuplicateFingerprint === 'boolean' ? src.skipDuplicateFingerprint : DEFAULT_SETTINGS.skipDuplicateFingerprint,
     autoCopyPromptAfterSync: typeof src.autoCopyPromptAfterSync === 'boolean' ? src.autoCopyPromptAfterSync : DEFAULT_SETTINGS.autoCopyPromptAfterSync,
     autoCheckUpdates: typeof src.autoCheckUpdates === 'boolean' ? src.autoCheckUpdates : DEFAULT_SETTINGS.autoCheckUpdates,
+    liveMonitorEnabled: typeof src.liveMonitorEnabled === 'boolean' ? src.liveMonitorEnabled : DEFAULT_SETTINGS.liveMonitorEnabled,
+    liveMonitorIntervalSec: VALID_MONITOR_INTERVALS.has(monitorIntervalNum) ? monitorIntervalNum : DEFAULT_SETTINGS.liveMonitorIntervalSec,
     dismissedUpdateVersion: src.dismissedUpdateVersion === null
       ? null
       : (src.dismissedUpdateVersion !== undefined ? normalizeDismissedVersion(src.dismissedUpdateVersion) : DEFAULT_SETTINGS.dismissedUpdateVersion),

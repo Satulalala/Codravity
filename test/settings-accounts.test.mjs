@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import {
   parseCodexConfigToml,
 } from '../core/account-inspector.mjs';
 import { createConsoleService } from '../core/console-service.mjs';
+import { readHandoffHistory } from '../core/handoff-engine.mjs';
 import { DEFAULT_SETTINGS, loadSettings, resetSettings, saveSettings } from '../core/settings-store.mjs';
 
 function makeFakeJwt(claims) {
@@ -30,18 +32,24 @@ test('settings-store persists, normalizes invalid enums, and resets defaults', (
       sessionLimit: 20,
       maskAccountEmail: false,
       updateAntigravityRule: false,
+      liveMonitorEnabled: false,
+      liveMonitorIntervalSec: 5,
     });
     assert.equal(updated.theme, 'dark');
     assert.equal(updated.density, 'compact');
     assert.equal(updated.sessionLimit, 20);
     assert.equal(updated.maskAccountEmail, false);
     assert.equal(updated.updateAntigravityRule, false);
+    assert.equal(updated.liveMonitorEnabled, false);
+    assert.equal(updated.liveMonitorIntervalSec, 5);
 
     // Invalid enum values fall back to defaults cleanly
-    const normalized = saveSettings(root, { theme: 'neon', sessionLimit: 999 });
+    const normalized = saveSettings(root, { theme: 'neon', sessionLimit: 999, liveMonitorIntervalSec: 999 });
     assert.equal(normalized.theme, 'light');
     assert.equal(normalized.sessionLimit, 15);
+    assert.equal(normalized.liveMonitorIntervalSec, 3);
     assert.equal(normalized.density, 'compact');
+    assert.equal(normalized.liveMonitorEnabled, false);
 
     const afterReset = resetSettings(root);
     assert.deepEqual(afterReset, DEFAULT_SETTINGS);
@@ -191,6 +199,165 @@ test('console-service settings integrate with listRecentSessions and runSync', a
     assert.equal(syncRes2.synced, true);
     assert.equal(syncRes2.skippedDuplicate, false);
     assert.ok(readFileSync(syncRes2.handoffPath, 'utf8').includes('Codravity Handoff'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function initTempGitRepo(dir, initialFiles) {
+  mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, windowsHide: true });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, windowsHide: true });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, windowsHide: true });
+  for (const [rel, content] of Object.entries(initialFiles)) {
+    const abs = path.join(dir, rel);
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, content, 'utf8');
+  }
+  execFileSync('git', ['add', '.'], { cwd: dir, windowsHide: true });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, windowsHide: true });
+}
+
+test('console-service syncAllRecent syncs both Antigravity and Codex updated workspaces and deduplicates on repeat', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codravity-syncall-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const brainDir = path.join(root, 'brain');
+    const geminiConfigDir = path.join(root, 'gemini');
+    const codexHome = path.join(root, 'codex');
+    const wsAgy = path.join(root, 'repo-agy');
+    const wsCodex = path.join(root, 'repo-codex');
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(brainDir, { recursive: true });
+    mkdirSync(geminiConfigDir, { recursive: true });
+    mkdirSync(codexHome, { recursive: true });
+
+    initTempGitRepo(wsAgy, { 'src/agy.js': 'export const v = 1;\n' });
+    initTempGitRepo(wsCodex, { 'src/codex.js': 'export const v = 1;\n' });
+
+    // Antigravity edits wsAgy (logged via hook event)
+    writeFileSync(path.join(wsAgy, 'src', 'agy.js'), 'export const v = 2;\n', 'utf8');
+    const hookTs = Date.now();
+    writeFileSync(
+      path.join(dataDir, 'antigravity-events.jsonl'),
+      JSON.stringify({
+        timestampMs: hookTs,
+        hookEventName: 'PostToolUse',
+        conversationId: 'agy-conv-1',
+        workspaceRoots: [wsAgy],
+        editedFiles: [path.join(wsAgy, 'src', 'agy.js')],
+        lastUserInput: 'Update agy module',
+      }) + '\n',
+      'utf8',
+    );
+
+    // Codex edits wsCodex (tracked via thread turns)
+    writeFileSync(path.join(wsCodex, 'src', 'codex.js'), 'export const v = 2;\n', 'utf8');
+
+    const service = createConsoleService({
+      dataDir,
+      brainDir,
+      geminiConfigDir,
+      codexHome,
+      codexRequest: async (method, params) => {
+        if (method === 'thread/list') {
+          return {
+            data: [{
+              id: 'thr-codex-1',
+              title: 'Update codex module',
+              cwd: wsCodex,
+              updatedAt: Math.floor(Date.now() / 1000),
+            }],
+          };
+        }
+        if (method === 'thread/turns/list' && params?.threadId === 'thr-codex-1') {
+          return {
+            data: [{
+              id: 'turn-1',
+              items: [
+                { type: 'userMessage', content: [{ type: 'text', text: 'Update codex module' }] },
+                { type: 'fileChange', changes: [{ path: path.join(wsCodex, 'src', 'codex.js') }] },
+                { type: 'agentMessage', text: 'Updated codex.js to v2.' },
+              ],
+            }],
+          };
+        }
+        return { data: [] };
+      },
+    });
+    service.addProject(wsAgy);
+
+    const first = await service.syncAllRecent();
+    assert.equal(first.ok, true);
+    assert.equal(first.totalChecked, 2);
+    assert.equal(first.syncedCount, 2);
+    assert.equal(first.skippedDuplicateCount, 0);
+
+    const agyHist = readHandoffHistory(wsAgy);
+    const codexHist = readHandoffHistory(wsCodex);
+    assert.equal(agyHist.history[0]?.direction, 'antigravity-to-codex');
+    assert.equal(codexHist.history[0]?.direction, 'codex-to-antigravity');
+
+    const second = await service.syncAllRecent();
+    assert.equal(second.ok, true);
+    assert.equal(second.syncedCount, 0);
+    assert.equal(second.skippedDuplicateCount, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('console-service getLiveSnapshot detects new hook and session log activity via updated signatures', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'codravity-live-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const brainDir = path.join(root, 'brain');
+    const ws = path.join(root, 'repo-live');
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(brainDir, { recursive: true });
+    initTempGitRepo(ws, { 'index.js': 'console.log(1);\n' });
+
+    let codexUpdatedAt = 1700000100;
+    let codexTitle = 'Initial Codex session';
+    const service = createConsoleService({
+      dataDir,
+      brainDir,
+      geminiConfigDir: path.join(root, 'gemini'),
+      codexHome: path.join(root, 'codex'),
+      codexRequest: async method => {
+        if (method === 'thread/list') {
+          return { data: [{ id: 'thr-live', title: codexTitle, cwd: ws, updatedAt: codexUpdatedAt }] };
+        }
+        return { data: [] };
+      },
+    });
+    service.addProject(ws);
+
+    const snap1 = await service.getLiveSnapshot({ inspectedWorkspace: ws });
+    assert.equal(snap1.codexSessions.length, 1);
+    assert.equal(snap1.antigravitySessions.length, 0);
+
+    // Simulate new Antigravity hook log & Codex thread update + workspace file edit
+    writeFileSync(path.join(ws, 'index.js'), 'console.log(2);\n', 'utf8');
+    writeFileSync(
+      path.join(dataDir, 'antigravity-events.jsonl'),
+      JSON.stringify({
+        timestampMs: Date.now(),
+        hookEventName: 'Stop',
+        conversationId: 'agy-live-1',
+        workspaceRoots: [ws],
+        editedFiles: [path.join(ws, 'index.js')],
+        lastUserInput: 'Live edited index.js',
+      }) + '\n',
+      'utf8',
+    );
+    codexUpdatedAt = 1700000999;
+    codexTitle = 'Updated Codex session';
+
+    const snap2 = await service.getLiveSnapshot({ inspectedWorkspace: ws });
+    assert.notEqual(snap2.codexSignature, snap1.codexSignature);
+    assert.notEqual(snap2.projectSignature, snap1.projectSignature);
+    assert.equal(snap2.projectDetail.hookEvents.length, 1);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

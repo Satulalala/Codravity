@@ -198,7 +198,7 @@ export function connectCodex(options = {}) {
   });
 
   const ready = request('initialize', {
-    clientInfo: { name: 'codravity', title: 'Codravity', version: '0.6.0' },
+    clientInfo: { name: 'codravity', title: 'Codravity', version: '0.7.0' },
   }).then(() => {
     send({ method: 'initialized' });
     scheduleIdleTimer();

@@ -10,23 +10,32 @@
   <div class="app-shell">
     <!-- Slim Single-Row Navigation -->
     <header class="app-nav">
-      <div class="brand-lockup">
-        <div class="brand-badge" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-            <path d="M2.5 5.5H12.5M12.5 5.5L9.8 2.8M12.5 5.5L9.8 8.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M13.5 10.5H3.5M3.5 10.5L6.2 7.8M3.5 10.5L6.2 13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+      <div class="nav-left">
+        <div class="brand-lockup">
+          <div class="brand-badge" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M2.5 5.5H12.5M12.5 5.5L9.8 2.8M12.5 5.5L9.8 8.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13.5 10.5H3.5M3.5 10.5L6.2 7.8M3.5 10.5L6.2 13.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <span class="brand-name">Codravity</span>
         </div>
-        <span class="brand-name">Codravity</span>
-      </div>
 
-      <nav class="nav-segmented" aria-label="主导航">
-        <button type="button" class="nav-tab active" data-view="workbench">工作台</button>
-        <button type="button" class="nav-tab" data-view="settings">设置</button>
-      </nav>
+        <nav class="nav-segmented" aria-label="主导航">
+          <button type="button" class="nav-tab active" data-view="workbench">工作台</button>
+          <button type="button" class="nav-tab" data-view="settings">设置</button>
+        </nav>
+      </div>
 
       <div class="nav-utilities">
         <div id="nav-workbench-tools" class="nav-workbench-tools">
+          <button id="sync-all-btn" class="btn btn-primary btn-sm btn-sync-all" type="button" title="一键同步最近所有活跃工作区的最新 handoff 文档（自动判断更新来源）">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2.5 5.5H12.5M12.5 5.5L9.8 2.8M12.5 5.5L9.8 8.2" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13.5 10.5H3.5M3.5 10.5L6.2 7.8M3.5 10.5L6.2 13.2" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="sync-all-label">一键同步全部</span>
+          </button>
           <select id="workspace-filter-select" class="select-nav" aria-label="筛选工作区">
             <option value="">全部项目</option>
           </select>
@@ -36,6 +45,10 @@
             </svg>
           </button>
         </div>
+        <button id="live-monitor-pill" class="live-pill active" type="button" title="已开启实时动态监控（每 3 秒自动追踪会话与日志），点击切换">
+          <span class="mini-dot"></span>
+          <span id="live-monitor-label">实时监控</span>
+        </button>
         <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">刷新</button>
         <button id="nav-update-pill" class="update-pill hidden" type="button" title="发现新版本，点击查看更新">
           <span class="mini-dot"></span>
@@ -55,8 +68,17 @@
         <aside class="session-panel panel-agy">
           <div class="panel-head">
             <div class="panel-title-group">
-              <span class="agent-dot agent-dot-agy"></span>
-              <span class="panel-title">Antigravity</span>
+              <span class="product-logo logo-agy" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                  <path d="M5 19.2C7.6 13.6 9.8 6.4 12 4.4C14.2 6.4 16.4 13.6 19 19.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M8 14.8C10.5 13.4 13.5 13.4 16 14.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
+                  <circle cx="12" cy="18.2" r="1.5" fill="currentColor"/>
+                </svg>
+              </span>
+              <div class="panel-brand-copy">
+                <span class="panel-title">Antigravity</span>
+                <span class="panel-subtitle">近期会话</span>
+              </div>
             </div>
             <span id="agy-count" class="count-num">0</span>
           </div>
@@ -162,10 +184,19 @@
               </div>
 
               <div class="bridge-actions">
-                <button id="sync-primary-btn" class="btn btn-primary" type="button" disabled>同步到 Codex →</button>
-                <div class="bridge-secondary-actions">
-                  <button id="copy-prompt-btn" class="btn btn-secondary" type="button" disabled>复制提示</button>
-                  <button id="open-handoff-btn" class="btn btn-ghost" type="button" disabled>打开文件</button>
+                <div class="bridge-sync-symmetry">
+                  <button id="sync-agy-to-codex-btn" class="btn bridge-sync-btn sync-left" type="button" disabled title="将左侧 Antigravity 的会话与改动同步到右侧 Codex">
+                    <span class="sync-btn-dot agy" aria-hidden="true"></span>
+                    <span>Antigravity 同步到 Codex →</span>
+                  </button>
+                  <button id="sync-codex-to-agy-btn" class="btn bridge-sync-btn sync-right" type="button" disabled title="将右侧 Codex 的会话与改动同步到左侧 Antigravity">
+                    <span>← Codex 同步到 Antigravity</span>
+                    <span class="sync-btn-dot codex" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="bridge-utility-row">
+                  <button id="copy-prompt-btn" class="btn btn-ghost btn-sm" type="button" disabled>复制提示</button>
+                  <button id="open-handoff-btn" class="btn btn-ghost btn-sm" type="button" disabled>打开文件</button>
                 </div>
               </div>
             </div>
@@ -176,8 +207,15 @@
         <aside class="session-panel panel-codex">
           <div class="panel-head">
             <div class="panel-title-group">
-              <span class="agent-dot agent-dot-codex"></span>
-              <span class="panel-title">Codex</span>
+              <span class="product-logo logo-codex" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/>
+                </svg>
+              </span>
+              <div class="panel-brand-copy">
+                <span class="panel-title">Codex</span>
+                <span class="panel-subtitle">近期会话</span>
+              </div>
             </div>
             <span id="codex-count" class="count-num">0</span>
           </div>
@@ -211,7 +249,11 @@
               <div class="card">
                 <div class="card-top">
                   <div class="card-identity">
-                    <span class="avatar avatar-codex">C</span>
+                    <span class="avatar avatar-codex" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/>
+                      </svg>
+                    </span>
                     <div>
                       <div class="card-heading">Codex 账号与 CLI</div>
                       <div class="card-sub">本地 `~/.codex` 配置与连接状态</div>
@@ -224,7 +266,13 @@
               <div class="card">
                 <div class="card-top">
                   <div class="card-identity">
-                    <span class="avatar avatar-agy">A</span>
+                    <span class="avatar avatar-agy" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                        <path d="M5 19.2C7.6 13.6 9.8 6.4 12 4.4C14.2 6.4 16.4 13.6 19 19.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M8 14.8C10.5 13.4 13.5 13.4 16 14.8" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
+                        <circle cx="12" cy="18.2" r="1.5" fill="currentColor"/>
+                      </svg>
+                    </span>
                     <div>
                       <div class="card-heading">Antigravity 本地环境</div>
                       <div class="card-sub">独立 Hook 追踪与项目发现状态</div>
@@ -320,6 +368,29 @@
             <div class="card setting-rows">
               <div class="setting-row">
                 <div>
+                  <div class="setting-label">实时动态监控会话与日志</div>
+                  <div class="setting-desc">无需手动点击刷新，每隔几秒自动追踪 Antigravity 与 Codex 会话日志及工作区改动</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="setting-live-monitor" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">动态监控检测间隔</div>
+                  <div class="setting-desc">设置后台自动轮询增量签名的时间间隔（同时支持系统文件变更事件即时触发）</div>
+                </div>
+                <select id="setting-live-interval" class="select-control select-limit">
+                  <option value="3">3 秒</option>
+                  <option value="5">5 秒</option>
+                  <option value="10">10 秒</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div>
                   <div class="setting-label">自动更新 Antigravity 项目规则</div>
                   <div class="setting-desc">从 Codex 同步给 Antigravity 时同时写入 `.agents/rules/codravity-handoff.md`</div>
                 </div>
@@ -393,7 +464,7 @@
                   </svg>
                 </div>
                 <div>
-                  <h3 id="about-version-title" style="margin: 0 0 4px;">Codravity v0.6.0</h3>
+                  <h3 id="about-version-title" style="margin: 0 0 4px;">Codravity v0.7.0</h3>
                   <div class="card-sub">Codex 和 Antigravity 的桥梁 · Local-first Desktop Bridge</div>
                 </div>
               </div>
@@ -428,7 +499,7 @@
               <div class="setting-row">
                 <div>
                   <div class="setting-label">版本与更新推送</div>
-                  <div id="update-status-text" class="setting-desc">当前版本 v0.6.0</div>
+                  <div id="update-status-text" class="setting-desc">当前版本 v0.7.0</div>
                 </div>
                 <div class="button-row">
                   <button id="check-update-btn" class="btn btn-primary btn-sm" type="button">检查更新</button>

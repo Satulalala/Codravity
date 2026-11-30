@@ -12,8 +12,8 @@
 
 Download the latest prebuilt Windows binaries from [GitHub Releases](https://github.com/Satulalala/Codravity/releases/latest):
 
-- `Codravity-0.6.0-win-x64-portable.exe` — Single-file portable Windows executable
-- `Codravity-0.6.0-win-x64.zip` — Unpacked desktop archive (`Codravity.exe`)
+- `Codravity-0.7.0-win-x64-portable.exe` — Single-file portable Windows executable
+- `Codravity-0.7.0-win-x64.zip` — Unpacked desktop archive (`Codravity.exe`)
 - `SHA256SUMS.txt` — SHA-256 checksums for release verification
 
 Double-click to launch, then open **设置 → 账号与连接 → 一键配置 / 修复 Hooks & Skill** (or run `npm run install:integrations` from source).
@@ -26,14 +26,13 @@ Double-click to launch, then open **设置 → 账号与连接 → 一键配置 
 
 A quiet, gradient-free 3-column bridge designed for rapid, zero-jitter switching:
 
+- **Top Utility Bar**: Features **一键同步全部 (One-Click Sync All)** to batch-sync the latest `.agent-sync/handoff.md` across recent active workspaces regardless of which Agent updated them, plus a **实时监控 (Live Monitor)** status pill and workspace filter.
 - **Top Workspace Context Header**: Shows the **同步日志** button (opening a fixed-size floating card modal for `交接预览`, `同步历史`, and `变更依据`), active workspace name & branch, last modifying Agent (`Antigravity` / `Codex` / `双端` / `手动`), and live sync status (`已同步` / `待同步` / `待确认` / `未同步`).
-- **Left — Antigravity Recent Sessions**: Instant search across recent Antigravity conversations with quiet single-line metadata.
-- **Center — Sync Bridge**:
-  - Clickable `Antigravity ⇄ Codex` direction switcher and attributed Git change-group selector.
-  - Stable changed-files list (3 rows by default with expand toggle) + optional handoff note box.
-  - Cross-worktree branch/file drift warning before syncing to sibling Git worktrees.
+- **Left — Antigravity Recent Sessions** & **Right — Codex Recent Sessions**: Displays distinctive flat **Antigravity** and **Codex (OpenAI)** product logos above both columns, instant search, and zero-jitter background live monitoring every 3/5/10 seconds (plus filesystem event triggers) so session logs and edits update automatically without clicking Refresh.
+- **Center — Symmetric Sync Bridge**:
+  - **Symmetric Left/Right Direction Buttons**: Place **Antigravity 同步到 Codex →** on the left side facing Antigravity and **← Codex 同步到 Antigravity** on the right side facing Codex so source-to-target flow is clear at a glance.
+  - Attributed Git change-group selector, stable changed-files list (3 rows by default with expand toggle), cross-worktree branch/file drift warnings, and optional handoff note box.
   - Atomic `.agent-sync/handoff.md` + `.agent-sync/state.json` writer (SHA-256 deduplicated) and optional Antigravity rule bridge (`.agents/rules/codravity-handoff.md`).
-- **Right — Codex Recent Sessions**: Symmetric recent thread list with instant search and on-demand turn detail loading via local `codex.exe app-server --listen stdio://`.
 
 ### Settings & Software Updates (设置与更新推送)
 

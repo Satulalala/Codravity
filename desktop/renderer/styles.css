@@ -121,10 +121,18 @@ html, body {
   padding: 0 18px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.nav-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
   flex-shrink: 0;
 }
 
@@ -200,7 +208,13 @@ html, body {
 .nav-workbench-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+.btn-sync-all {
+  gap: 5px;
+  padding: 0 11px;
+  flex-shrink: 0;
 }
 
 .select-nav {
@@ -212,9 +226,41 @@ html, body {
   color: var(--text);
   font: inherit;
   font-size: 12px;
-  max-width: 170px;
-  min-width: 112px;
+  max-width: 148px;
+  min-width: 96px;
   outline: none;
+}
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.live-pill:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.live-pill.active {
+  color: var(--text-secondary);
+}
+
+.live-pill.active .mini-dot {
+  background: var(--success);
 }
 
 .icon-btn {
@@ -411,7 +457,7 @@ html, body {
   min-height: 0;
   padding: 14px 18px 18px;
   display: grid;
-  grid-template-columns: 276px minmax(480px, 1fr) 276px;
+  grid-template-columns: 266px minmax(460px, 1fr) 266px;
   gap: var(--gap-grid);
 }
 
@@ -425,7 +471,7 @@ html, body {
 }
 
 .panel-head {
-  padding: 11px 14px 9px;
+  padding: 11px 14px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -436,26 +482,49 @@ html, body {
 .panel-title-group {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
+  min-width: 0;
 }
 
-.agent-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+.product-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.agent-dot-agy {
-  background: var(--agy);
+.logo-agy {
+  background: var(--agy-soft);
+  color: var(--agy);
+  border: 1px solid rgba(43, 110, 127, 0.16);
 }
 
-.agent-dot-codex {
-  background: var(--codex);
+.logo-codex {
+  background: var(--codex-soft);
+  color: var(--codex);
+  border: 1px solid rgba(91, 82, 122, 0.16);
+}
+
+.panel-brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.2;
 }
 
 .panel-title {
   font-weight: 600;
   font-size: 13px;
+}
+
+.panel-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 400;
 }
 
 .count-num {
@@ -1013,16 +1082,78 @@ html, body {
 
 .bridge-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 2px;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 4px;
 }
 
-.bridge-secondary-actions {
+.bridge-sync-symmetry {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.bridge-sync-btn {
+  height: 36px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text);
+  justify-content: center;
+  gap: 7px;
+}
+
+.bridge-sync-btn.sync-left {
+  justify-content: flex-start;
+}
+
+.bridge-sync-btn.sync-right {
+  justify-content: flex-end;
+}
+
+.bridge-sync-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.bridge-sync-btn.is-active:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.sync-btn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.sync-btn-dot.agy {
+  background: var(--agy);
+}
+
+.sync-btn-dot.codex {
+  background: var(--codex);
+}
+
+[data-theme="light"] .bridge-sync-btn.is-active .sync-btn-dot.agy {
+  background: #68b0c2;
+}
+
+[data-theme="light"] .bridge-sync-btn.is-active .sync-btn-dot.codex {
+  background: #a89fd1;
+}
+
+.bridge-utility-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
 }
 
 /* Sync Log Floating Card Modal */

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,8 @@ export function createConsoleService(options = {}) {
   let codexClient = null;
   let codexError = null;
   let watcher = null;
+  const extraWatchers = [];
+  const extraTimers = new Set();
 
   async function codexRequest(method, params) {
     if (options.codexRequest) return options.codexRequest(method, params);
@@ -495,6 +497,181 @@ export function createConsoleService(options = {}) {
     });
   }
 
+  function buildLatestSessionFallback(detail) {
+    const agy = detail.antigravitySessions?.[0] || null;
+    const codex = detail.codexSessions?.[0] || null;
+    const hook = detail.hookEvents?.[0] || null;
+    const hookTs = hook?.timestampMs ? Math.floor(hook.timestampMs / 1000) : 0;
+    const agyTs = Math.max(agy?.updatedAt || 0, hookTs);
+    const codexTs = codex?.updatedAt || 0;
+
+    if (!agy && !codex && !hook) return null;
+
+    if (agyTs >= codexTs && (agy || hook)) {
+      const session = agy || {
+        id: hook.conversationId || 'hook-session',
+        agent: 'antigravity',
+        title: (hook.lastUserInput || '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'Antigravity Hook 记录',
+        updatedAt: hookTs,
+        filesChanged: hook.editedFiles || [],
+        commands: hook.commandLine ? [hook.commandLine] : [],
+      };
+      return {
+        direction: 'antigravity-to-codex',
+        sourceAgent: 'Antigravity',
+        session,
+      };
+    }
+
+    if (codex) {
+      return {
+        direction: 'codex-to-antigravity',
+        sourceAgent: 'Codex',
+        session: codex,
+      };
+    }
+
+    return null;
+  }
+
+  function buildBatchJobsForDetail(detail) {
+    const cards = detail.attribution?.cards || [];
+    const attributedCards = cards
+      .filter(c => c.attribution === 'antigravity' || c.attribution === 'codex')
+      .sort((a, b) => (a.session?.updatedAt || 0) - (b.session?.updatedAt || 0));
+
+    if (attributedCards.length > 0) {
+      return attributedCards.map(card => ({
+        direction: card.direction,
+        sourceAgent: card.direction === 'antigravity-to-codex' ? 'Antigravity' : 'Codex',
+        session: card.session || null,
+        files: card.files || [],
+        changeFingerprint: card.changeFingerprint,
+        reason: card.session?.lastUserInput || card.session?.title || '',
+      }));
+    }
+
+    const ambCard = cards.find(c => c.status === 'pending_confirmation');
+    if (ambCard) {
+      const lastAgent = detail.workspaceSummary?.lastModifiedAgent;
+      let picked = null;
+      if (lastAgent === 'antigravity') {
+        picked = {
+          direction: 'antigravity-to-codex',
+          sourceAgent: 'Antigravity',
+          session: detail.antigravitySessions?.[0] || null,
+        };
+      } else if (lastAgent === 'codex') {
+        picked = {
+          direction: 'codex-to-antigravity',
+          sourceAgent: 'Codex',
+          session: detail.codexSessions?.[0] || null,
+        };
+      } else {
+        picked = buildLatestSessionFallback(detail);
+      }
+
+      if (!picked) return [];
+      return [{
+        direction: picked.direction,
+        sourceAgent: picked.sourceAgent,
+        session: picked.session,
+        files: ambCard.files || [],
+        changeFingerprint: ambCard.changeFingerprint,
+        reason: picked.session?.lastUserInput || picked.session?.title || '',
+      }];
+    }
+
+    const latest = buildLatestSessionFallback(detail);
+    if (!latest) return [];
+    return [{
+      direction: latest.direction,
+      sourceAgent: latest.sourceAgent,
+      session: latest.session,
+      files: (latest.session?.filesChanged || []).map(fp => ({ relPath: fp, gitStatus: 'M' })),
+      changeFingerprint: `session:${latest.session.id}:${latest.session.updatedAt || 0}`,
+      reason: latest.session?.lastUserInput || latest.session?.title || '',
+    }];
+  }
+
+  /**
+   * Sync the latest handoff state across recent active workspaces regardless of which Agent updated them.
+   */
+  async function syncAllRecent({ workspace = null, limit = 15, force = false } = {}) {
+    const settings = loadSettings(dataDir);
+    let candidates = [];
+    if (workspace) {
+      candidates = [parseWorkspace(workspace)];
+    } else {
+      const { projects } = await listProjects();
+      const cap = Math.max(1, Number(limit) || 15);
+      candidates = projects
+        .filter(p => p.changedFileCount > 0 || p.codexSessionCount > 0 || p.antigravitySessionCount > 0)
+        .slice(0, cap)
+        .map(p => p.workspace);
+    }
+
+    let syncedCount = 0;
+    let skippedDuplicateCount = 0;
+    let skippedUnattributedCount = 0;
+    let errorCount = 0;
+    const results = [];
+
+    for (const ws of candidates) {
+      try {
+        const detail = await inspectProject(ws);
+        const jobs = buildBatchJobsForDetail(detail);
+        if (jobs.length === 0) {
+          skippedUnattributedCount += 1;
+          results.push({ workspace: ws, name: detail.name, status: 'skipped_unattributed' });
+          continue;
+        }
+
+        for (const job of jobs) {
+          const res = executeHandoffSync({
+            workspace: ws,
+            targetWorkspace: ws,
+            direction: job.direction,
+            sourceAgent: job.sourceAgent,
+            session: job.session,
+            files: job.files,
+            branch: detail.gitState.branch,
+            reason: job.reason,
+            changeFingerprint: job.changeFingerprint,
+            force: Boolean(force) || !settings.skipDuplicateFingerprint,
+            updateAntigravityRule: settings.updateAntigravityRule,
+          });
+          if (res.skippedDuplicate) {
+            skippedDuplicateCount += 1;
+          } else {
+            syncedCount += 1;
+          }
+          results.push({
+            workspace: ws,
+            name: detail.name,
+            direction: job.direction,
+            sourceAgent: job.sourceAgent,
+            status: res.skippedDuplicate ? 'skipped_duplicate' : 'synced',
+            handoffPath: res.handoffPath,
+          });
+        }
+      } catch (error) {
+        errorCount += 1;
+        results.push({ workspace: ws, status: 'error', error: error.message });
+      }
+    }
+
+    return {
+      ok: errorCount === 0,
+      totalChecked: candidates.length,
+      syncedCount,
+      skippedDuplicateCount,
+      skippedUnattributedCount,
+      errorCount,
+      results,
+    };
+  }
+
   async function runSync(payload) {
     const settings = loadSettings(dataDir);
     const resolved = await resolveSyncInput(payload);
@@ -511,14 +688,124 @@ export function createConsoleService(options = {}) {
     };
   }
 
+  async function getLiveSnapshot({ activeWorkspace = null, inspectedWorkspace = null } = {}) {
+    const recent = await listRecentSessions({ workspace: activeWorkspace || null });
+    const agySignature = recent.antigravitySessions
+      .map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.filesChanged?.length || 0}`)
+      .join('|');
+    const codexSignature = recent.codexSessions
+      .map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.gitBranch || ''}`)
+      .join('|');
+
+    let projectDetail = null;
+    let projectSignature = '';
+    if (inspectedWorkspace) {
+      try {
+        const resolved = parseWorkspace(inspectedWorkspace);
+        if (existsSync(resolved)) {
+          projectDetail = await inspectProject(resolved);
+          projectSignature = [
+            projectDetail.gitState.changeFingerprint,
+            projectDetail.workspaceSummary?.lastModifiedAgent || '',
+            projectDetail.workspaceSummary?.syncStatus || '',
+            projectDetail.handoff?.history?.[0]?.syncedAt || '',
+            projectDetail.hookEvents?.[0]?.timestampMs || 0,
+            projectDetail.attribution?.cards?.length || 0,
+          ].join('|');
+        }
+      } catch {
+        projectDetail = null;
+      }
+    }
+
+    return {
+      timestamp: Date.now(),
+      antigravitySessions: recent.antigravitySessions,
+      codexSessions: recent.codexSessions,
+      projectDetail,
+      agySignature,
+      codexSignature,
+      projectSignature,
+      env: recent.env,
+    };
+  }
+
+  function attachSessionLogWatcher(dir, { recursive = false, debounceMs = 450, source, filterFn = null }, onChange) {
+    if (!dir || !existsSync(dir)) return;
+    let timer = null;
+    try {
+      const handle = watch(dir, { recursive }, (_eventType, filename) => {
+        const rel = filename ? String(filename).replace(/\\/g, '/') : '';
+        if (filterFn && !filterFn(rel)) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          extraTimers.delete(timer);
+          timer = null;
+          onChange?.({
+            type: 'session-log',
+            source,
+            file: rel || null,
+            timestamp: Date.now(),
+          });
+        }, debounceMs);
+        extraTimers.add(timer);
+      });
+      handle.on('error', () => {});
+      extraWatchers.push(handle);
+    } catch {
+      // Ignore platforms or missing directories that reject fs.watch
+    }
+  }
+
   function startWatching(onChange) {
-    if (!watcher) watcher = createWorkspaceWatcher(onChange, { debounceMs: 600 });
+    if (!watcher) {
+      watcher = createWorkspaceWatcher(
+        ev => onChange?.({ type: 'workspace', ...ev }),
+        { debounceMs: 600 },
+      );
+      attachSessionLogWatcher(
+        dataDir,
+        {
+          recursive: false,
+          debounceMs: 450,
+          source: 'antigravity-hook',
+          filterFn: rel => !rel || rel.endsWith('antigravity-events.jsonl'),
+        },
+        onChange,
+      );
+      attachSessionLogWatcher(
+        brainDir,
+        {
+          recursive: true,
+          debounceMs: 800,
+          source: 'antigravity-brain',
+          filterFn: rel => {
+            if (!rel) return true;
+            const lower = rel.toLowerCase();
+            return !lower.includes('tempmediastorage')
+              && !lower.includes('.user_uploaded')
+              && !lower.includes('/scratch/')
+              && !lower.startsWith('scratch/');
+          },
+        },
+        onChange,
+      );
+    }
     return watcher;
   }
 
   function stopWatching() {
     watcher?.close();
     watcher = null;
+    for (const timer of extraTimers) clearTimeout(timer);
+    extraTimers.clear();
+    while (extraWatchers.length > 0) {
+      try {
+        extraWatchers.pop()?.close();
+      } catch {
+        // ignore close error
+      }
+    }
   }
 
   function dispose() {
@@ -543,6 +830,8 @@ export function createConsoleService(options = {}) {
     loadCodexSessionDetail,
     previewSync,
     runSync,
+    syncAllRecent,
+    getLiveSnapshot,
     startWatching,
     stopWatching,
     dispose,

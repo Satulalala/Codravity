@@ -9,9 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const appVersion = (() => {
   try {
-    return JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))?.version || '0.6.0';
+    return JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))?.version || '0.7.0';
   } catch {
-    return '0.6.0';
+    return '0.7.0';
   }
 })();
 const smokeScreenshotPath = process.env.CODRAVITY_SMOKE_SCREENSHOT || process.env.AGENT_SYNC_SMOKE_SCREENSHOT || '';
@@ -111,7 +111,10 @@ function createWindow() {
   });
 
   consoleService.startWatching(event => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (event?.type === 'session-log') {
+      mainWindow.webContents.send('monitor:activity', event);
+    } else {
       mainWindow.webContents.send('workspace:changed', event);
     }
   });
@@ -152,6 +155,8 @@ ipcMain.handle('sessions:list', (_e, opts) => consoleService.listRecentSessions(
 ipcMain.handle('codex:sessionDetail', (_e, threadId) => consoleService.loadCodexSessionDetail(threadId));
 ipcMain.handle('sync:preview', (_e, payload) => consoleService.previewSync(payload));
 ipcMain.handle('sync:run', (_e, payload) => consoleService.runSync(payload));
+ipcMain.handle('sync:runAll', (_e, opts) => consoleService.syncAllRecent(opts || {}));
+ipcMain.handle('monitor:snapshot', (_e, opts) => consoleService.getLiveSnapshot(opts || {}));
 ipcMain.handle('update:check', async (_e, opts = {}) => {
   const res = await checkForUpdates({ currentVersion: appVersion });
   if (

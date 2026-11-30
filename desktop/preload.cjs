@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('codravityApi', {
   loadCodexSessionDetail: threadId => ipcRenderer.invoke('codex:sessionDetail', threadId),
   previewSync: payload => ipcRenderer.invoke('sync:preview', payload),
   runSync: payload => ipcRenderer.invoke('sync:run', payload),
+  runSyncAll: opts => ipcRenderer.invoke('sync:runAll', opts),
+  getLiveSnapshot: opts => ipcRenderer.invoke('monitor:snapshot', opts),
   checkForUpdates: opts => ipcRenderer.invoke('update:check', opts),
   downloadUpdate: payload => ipcRenderer.invoke('update:download', payload),
   openPath: targetPath => ipcRenderer.invoke('shell:openPath', targetPath),
@@ -28,6 +30,11 @@ contextBridge.exposeInMainWorld('codravityApi', {
     const wrapped = (_event, data) => listener(data);
     ipcRenderer.on('workspace:changed', wrapped);
     return () => ipcRenderer.removeListener('workspace:changed', wrapped);
+  },
+  onMonitorActivity: listener => {
+    const wrapped = (_event, data) => listener(data);
+    ipcRenderer.on('monitor:activity', wrapped);
+    return () => ipcRenderer.removeListener('monitor:activity', wrapped);
   },
   onOpenUpdateModal: listener => {
     const wrapped = (_event, data) => listener(data);
