@@ -12,12 +12,12 @@
 
 ### 1. Download Binary Release
 
-Download the latest prebuilt Windows binaries (`v0.7.0`) from [GitHub Releases](https://github.com/Satulalala/Codravity/releases/latest):
+Download the latest prebuilt Windows binaries (`v0.8.0`) from [GitHub Releases](https://github.com/Satulalala/Codravity/releases/latest):
 
 | File | Description |
 | :--- | :--- |
-| `Codravity-0.7.0-win-x64-portable.exe` | Single-file portable Windows executable |
-| `Codravity-0.7.0-win-x64.zip` | Unpacked desktop archive (`Codravity.exe`) |
+| `Codravity-0.8.0-win-x64-portable.exe` | Single-file portable Windows executable |
+| `Codravity-0.8.0-win-x64.zip` | Unpacked desktop archive (`Codravity.exe`) |
 | `SHA256SUMS.txt` | SHA-256 checksums for release verification |
 
 ### 2. First-Time Setup
@@ -26,7 +26,7 @@ Download the latest prebuilt Windows binaries (`v0.7.0`) from [GitHub Releases](
 2. Open **设置 → 账号与连接 → 一键配置 / 修复 Hooks & Skill** (or run `npm run install:integrations` from source).
    - Writes standalone `PostToolUse` & `Stop` hooks to `~/.gemini/config/hooks.json` (`codravity-tracker`).
    - Installs the Codex `agent-sync` skill to `~/.agents/skills/agent-sync/SKILL.md`.
-3. Return to **工作台** and click **一键同步全部** or pick any session to hand off in either direction.
+3. Return to **工作台** and click the centered **一键同步** button or pick any session to hand off in either direction.
 
 ---
 
@@ -34,22 +34,22 @@ Download the latest prebuilt Windows binaries (`v0.7.0`) from [GitHub Releases](
 
 ### Workbench (工作台)
 
-A minimalist, gradient-free, zero-jitter 3-column layout engineered for fast cross-agent handoffs:
+A crisp, gradient-free, high-contrast 3-column layout engineered for fast cross-agent handoffs:
 
-- **Top Utility Bar**:
-  - **一键同步全部 (One-Click Sync All)**: Automatically detects whether Antigravity or Codex updated each recent active workspace and batch-writes `.agent-sync/handoff.md` across projects while skipping unchanged duplicates.
-  - **实时监控 (Live Monitor) Status Pill**: Displays live background monitoring status; click anytime to pause or resume.
-  - **Workspace Filter & Quick Pin**: Filter sessions by discovered project or click `+` to pin any local directory.
+- **Centered Two-State 「一键同步」 & Live Sync Progress Bar**:
+  - **Two-State Contrast**: Centered cleanly in the header — highlights the action block in solid matte signal red alongside live per-agent counts (`X 待同步 · AGY Y / Codex Z`) whenever workspaces need syncing, and drops the solid fill to keep only a clean red outline border once everything is synced.
+  - **Fast Batch Sync & Streaming Progress**: Combines `mtimeMs + size` parse/hook caches, file-hash caching, parallel Git inspection, fast-skip of already-synced clean repos (no redundant Turn RPCs), and event-loop yielding so the UI never freezes, while showing real-time `scanning → syncing → done` progress and agent counts in a floating zero-shift progress bar.
+  - **Live Monitor Pill & Workspace Filter**: Displays live background monitoring status; filter sessions by discovered project or click `+` to pin any local directory.
 - **Workspace Context Header & Sync Log Modal**:
   - Shows active workspace name & Git branch, last modifying Agent (`Antigravity` / `Codex` / `双端` / `手动`), and live sync state (`已同步` / `待同步` / `待确认` / `未同步`).
   - Click **同步日志** to inspect **交接预览** (`handoff.md` preview), **同步历史** (per-direction sync history), and **变更依据** (Git fingerprint & Hook telemetry) inside a fixed-size floating modal without shifting page layout.
-- **Branded Dual Session Columns**:
-  - **Left — Antigravity**: Crisp flat **Antigravity** brand logo badge above recent Antigravity conversations with live search and instant incremental updates.
-  - **Right — Codex**: Crisp flat **Codex (OpenAI)** brand logo badge above recent Codex threads loaded via local `codex.exe app-server --listen stdio://`, with on-demand turn details.
+- **Official Brand Logos, Pending Highlights & Blue/Black Color Coding**:
+  - **Left — Antigravity (Blue `#2563EB`)** & **Right — Codex (Black `#111318`)**: Official SVG brand logos in both session headers and Settings → Accounts, paired with per-column pending counts (`X 待同步`) and warm-amber row highlights (`待同步`) cleanly separated from active Blue/Black selection states.
+  - Records workspace sync snapshots (`lastWorkspaceSync`) in `.agent-sync/state.json` so pending highlights clear accurately after batch sync and re-trigger immediately on new edits.
 - **Dynamic Real-Time Monitoring**:
   - Polls lightweight session/workspace signatures every `3s` (configurable `3s` / `5s` / `10s`) **and** listens to OS filesystem events across active workspaces, `~/.codravity/antigravity-events.jsonl`, and `~/.gemini/antigravity/brain` so new logs and edits appear without clicking Refresh — preserving scroll position, expanded file lists, and unsaved notes.
 - **Center Symmetric Sync Bridge**:
-  - **Symmetric Left/Right Direction Buttons**: Places **`Antigravity 同步到 Codex →`** on the left side facing Antigravity and **`← Codex 同步到 Antigravity`** on the right side facing Codex so transfer direction is clear at a glance.
+  - **Symmetric Left/Right Direction Buttons**: Places **`Antigravity 同步到 Codex →`** (Antigravity Blue) on the left and **`← Codex 同步到 Antigravity`** (Codex Black) on the right so transfer direction is clear at a glance.
   - Attributed Git change-group selector, collapsible changed-files list (3 rows by default), cross-worktree branch/file difference warning, and optional live handoff note box.
   - Quiet utility actions for one-click prompt copy (`复制提示`) and opening `handoff.md` (`打开文件`).
 
@@ -77,6 +77,7 @@ A minimalist, gradient-free, zero-jitter 3-column layout engineered for fast cro
 
 ## Recent Releases
 
+- **v0.8.0**: Greatly accelerated **一键同步** (parse/hash caching, concurrent Git checks, clean synced repo fast-skip, and UI-non-blocking event-loop yielding) with a floating real-time progress bar; added warm-amber pending-sync workspace highlights, per-agent sync counts (`AGY` / `Codex`), and `lastWorkspaceSync` snapshot clearing; upgraded branding to **official Antigravity SVG + Blue (`#2563EB`)** and **official Codex SVG + Black (`#111318`)** with higher surface/border contrast; moved **「一键同步」** dead-center with a two-state highlight (solid red block when pending sync, clean red outline when synced).
 - **v0.7.0**: Added **一键同步全部** batch sync across recent workspaces, symmetric left/right sync direction buttons (**Antigravity 同步到 Codex →** / **← Codex 同步到 Antigravity**), Antigravity & Codex product logos in session headers and Accounts view, and **实时动态监控** (filesystem watchers + configurable `3s`/`5s`/`10s` zero-jitter live refresh).
 - **v0.6.0**: Redesigned minimalist zero-gradient, zero-jitter UI; added Workspace Context Header (`last modifying Agent` + `sync status`); moved preview/history/evidence into a fixed-size Sync Log card modal; added GitHub Release update checker with native notifications and direct download.
 - **v0.5.0**: Renamed project to **Codravity** ("The bridge between Codex and Antigravity"), replaced the legacy plugin with standalone `~/.gemini/config/hooks.json` + `~/.agents/skills/agent-sync`, introduced the Workbench + Settings Electron desktop app, and added automated Windows Release packaging.

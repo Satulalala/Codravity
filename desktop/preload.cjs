@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('codravityApi', {
     ipcRenderer.on('monitor:activity', wrapped);
     return () => ipcRenderer.removeListener('monitor:activity', wrapped);
   },
+  onSyncAllProgress: listener => {
+    const wrapped = (_event, data) => listener(data);
+    ipcRenderer.on('sync:allProgress', wrapped);
+    return () => ipcRenderer.removeListener('sync:allProgress', wrapped);
+  },
   onOpenUpdateModal: listener => {
     const wrapped = (_event, data) => listener(data);
     ipcRenderer.on('update:openModal', wrapped);

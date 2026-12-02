@@ -31,16 +31,32 @@ export function isIgnoredSyncPath(relPath) {
   return IGNORED_SYNC_PREFIXES.some(prefix => normalized === prefix.replace(/\/$/, '') || normalized.startsWith(prefix));
 }
 
+const MAX_FILE_HASH_CACHE_ENTRIES = 4000;
+const fileHashCache = new Map();
+
 /**
  * Compute SHA-256 hex digest of a local file, or 'DELETED' / 'DIRECTORY' sentinel.
  */
 export function hashFileContent(absPath) {
-  if (!existsSync(absPath)) return 'DELETED';
+  if (!existsSync(absPath)) {
+    fileHashCache.delete(absPath);
+    return 'DELETED';
+  }
   try {
     const stat = statSync(absPath);
     if (stat.isDirectory()) return 'DIRECTORY';
     if (stat.size > 5 * 1024 * 1024) return `LARGE:${stat.size}:${Math.floor(stat.mtimeMs)}`;
-    return createHash('sha256').update(readFileSync(absPath)).digest('hex');
+    const cached = fileHashCache.get(absPath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.hash;
+    }
+    const hash = createHash('sha256').update(readFileSync(absPath)).digest('hex');
+    if (fileHashCache.size >= MAX_FILE_HASH_CACHE_ENTRIES) {
+      const oldestKey = fileHashCache.keys().next().value;
+      if (oldestKey !== undefined) fileHashCache.delete(oldestKey);
+    }
+    fileHashCache.set(absPath, { mtimeMs: stat.mtimeMs, size: stat.size, hash });
+    return hash;
   } catch {
     return 'UNREADABLE';
   }
@@ -81,8 +97,8 @@ function parseWorktreeDetails(porcelain) {
   return entries;
 }
 
-function parsePorcelainStatus(stdout, workspace) {
-  const files = [];
+function parsePorcelainStatus(stdout, workspace, { skipHash = false, fastHashThreshold = 150 } = {}) {
+  const entries = [];
   for (const rawLine of String(stdout ?? '').split(/\r?\n/)) {
     if (!rawLine || rawLine.length < 4) continue;
     const statusCode = rawLine.slice(0, 2);
@@ -94,29 +110,48 @@ function parsePorcelainStatus(stdout, workspace) {
     }
     relPath = relPath.replace(/\\/g, '/');
     if (isIgnoredSyncPath(relPath)) continue;
+    entries.push({
+      relPath,
+      absPath: path.resolve(workspace, relPath),
+      gitStatus: statusCode.trim() || 'M',
+    });
+  }
 
-    const absPath = path.resolve(workspace, relPath);
+  const useStatFingerprint = !skipHash && entries.length > fastHashThreshold;
+  return entries.map(entry => {
     let mtimeMs = 0;
+    let stat = null;
     try {
-      if (existsSync(absPath)) mtimeMs = statSync(absPath).mtimeMs;
+      if (existsSync(entry.absPath)) {
+        stat = statSync(entry.absPath);
+        mtimeMs = stat.mtimeMs;
+      }
     } catch {
       // Ignore stat error.
     }
-    files.push({
-      relPath,
-      absPath,
-      gitStatus: statusCode.trim() || 'M',
-      sha256: hashFileContent(absPath),
+
+    let sha256 = '';
+    if (!skipHash) {
+      if (!stat) sha256 = 'DELETED';
+      else if (stat.isDirectory()) sha256 = 'DIRECTORY';
+      else if (useStatFingerprint) sha256 = `STAT:${stat.size}:${Math.floor(stat.mtimeMs)}`;
+      else sha256 = hashFileContent(entry.absPath);
+    }
+
+    return {
+      relPath: entry.relPath,
+      absPath: entry.absPath,
+      gitStatus: entry.gitStatus,
+      sha256,
       mtimeMs,
-    });
-  }
-  return files;
+    };
+  });
 }
 
 /**
  * Inspect Git status, branch, sibling worktrees, file fingerprints, and diff stats silently (windowsHide: true).
  */
-export async function inspectWorkspaceChanges(workspaceInput) {
+export async function inspectWorkspaceChanges(workspaceInput, { lightweight = false, skipHash = false } = {}) {
   const workspace = parseWorkspace(workspaceInput);
   if (!existsSync(workspace)) {
     return {
@@ -152,34 +187,23 @@ export async function inspectWorkspaceChanges(workspaceInput) {
   }
 
   if (isGitRepo) {
-    try {
-      branch = (await runHiddenGit(workspace, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() || null;
-    } catch {
-      branch = null;
-    }
-    try {
-      const wtOut = await runHiddenGit(workspace, ['worktree', 'list', '--porcelain']);
-      worktrees = parseWorktreeDetails(wtOut);
-    } catch {
-      worktrees = [{ workspace, branch, head: null, detached: false }];
-    }
-    try {
-      const statusOut = await runHiddenGit(workspace, ['status', '--porcelain=v1', '-uall']);
-      changedFiles = parsePorcelainStatus(statusOut, workspace);
-    } catch {
-      changedFiles = [];
-    }
-    try {
-      diffStat = (await runHiddenGit(workspace, ['diff', '--stat'])).trim();
-    } catch {
-      diffStat = '';
-    }
-    try {
-      const logOut = await runHiddenGit(workspace, ['log', '-n', '5', '--oneline']);
-      recentCommits = logOut.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    } catch {
-      recentCommits = [];
-    }
+    const [branchRes, wtRes, statusRes, diffRes, logRes] = await Promise.all([
+      runHiddenGit(workspace, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ''),
+      runHiddenGit(workspace, ['worktree', 'list', '--porcelain']).catch(() => null),
+      runHiddenGit(workspace, ['status', '--porcelain=v1', '-uall']).catch(() => ''),
+      lightweight ? Promise.resolve('') : runHiddenGit(workspace, ['diff', '--stat']).catch(() => ''),
+      lightweight ? Promise.resolve('') : runHiddenGit(workspace, ['log', '-n', '5', '--oneline']).catch(() => ''),
+    ]);
+
+    branch = branchRes.trim() || null;
+    worktrees = wtRes !== null
+      ? parseWorktreeDetails(wtRes)
+      : [{ workspace, branch, head: null, detached: false }];
+    changedFiles = parsePorcelainStatus(statusRes, workspace, { skipHash });
+    diffStat = diffRes.trim();
+    recentCommits = logRes
+      ? logRes.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+      : [];
   }
 
   const fpSource = changedFiles

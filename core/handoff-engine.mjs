@@ -13,7 +13,7 @@ const MAX_RULE_BYTES = 18000;
  */
 export function loadHandoffState(workspace) {
   const statePath = path.join(workspace, HANDOFF_DIR_NAME, STATE_FILE);
-  const fallback = { version: 1, lastByDirection: {}, history: [] };
+  const fallback = { version: 1, lastByDirection: {}, history: [], lastWorkspaceSync: null };
   if (!existsSync(statePath)) return fallback;
   try {
     const parsed = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -21,6 +21,7 @@ export function loadHandoffState(workspace) {
       version: 1,
       lastByDirection: parsed?.lastByDirection && typeof parsed.lastByDirection === 'object' ? parsed.lastByDirection : {},
       history: Array.isArray(parsed?.history) ? parsed.history : [],
+      lastWorkspaceSync: parsed?.lastWorkspaceSync && typeof parsed.lastWorkspaceSync === 'object' ? parsed.lastWorkspaceSync : null,
     };
   } catch {
     return fallback;
@@ -38,7 +39,21 @@ export function readHandoffHistory(workspace) {
     handoffExists: existsSync(handoffPath),
     lastByDirection: state.lastByDirection,
     history: state.history,
+    lastWorkspaceSync: state.lastWorkspaceSync,
   };
+}
+
+/**
+ * Record the latest full-workspace snapshot in <workspace>/.agent-sync/state.json.
+ */
+export function recordWorkspaceSyncSnapshot(workspace, workspaceSnapshot) {
+  if (!workspace || !workspaceSnapshot || typeof workspaceSnapshot !== 'object') return null;
+  const targetDir = path.resolve(workspace);
+  const statePath = path.join(targetDir, HANDOFF_DIR_NAME, STATE_FILE);
+  const state = loadHandoffState(targetDir);
+  state.lastWorkspaceSync = workspaceSnapshot;
+  writeFileAtomic(statePath, JSON.stringify(state, null, 2));
+  return workspaceSnapshot;
 }
 
 function formatCommandsSummary(commands) {
@@ -172,6 +187,7 @@ export function executeHandoffSync({
   changeFingerprint = '',
   force = false,
   updateAntigravityRule = true,
+  workspaceSnapshot = null,
 } = {}) {
   if (!workspace) throw new Error('workspace is required.');
   if (direction !== 'codex-to-antigravity' && direction !== 'antigravity-to-codex') {
@@ -231,6 +247,9 @@ export function executeHandoffSync({
 
   state.lastByDirection[direction] = historyEntry;
   state.history = [historyEntry, ...state.history].slice(0, 50);
+  if (workspaceSnapshot && typeof workspaceSnapshot === 'object') {
+    state.lastWorkspaceSync = workspaceSnapshot;
+  }
   writeFileAtomic(statePath, JSON.stringify(state, null, 2));
 
   let antigravityRulePath = null;

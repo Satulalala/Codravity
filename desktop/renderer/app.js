@@ -37,6 +37,7 @@ const state = {
   lastCodexSig: '',
   lastProjectSig: '',
   lastMonitorAt: null,
+  pendingSyncSummary: null,
 };
 
 let toastTimer = null;
@@ -46,9 +47,13 @@ const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 const el = {
   navTabs: document.querySelectorAll('.nav-tab'),
+  navCenterAction: document.getElementById('nav-center-action'),
   navWorkbenchTools: document.getElementById('nav-workbench-tools'),
   syncAllBtn: document.getElementById('sync-all-btn'),
   syncAllLabel: document.getElementById('sync-all-label'),
+  syncAllBadge: document.getElementById('sync-all-badge'),
+  agyPendingBadge: document.getElementById('agy-pending-badge'),
+  codexPendingBadge: document.getElementById('codex-pending-badge'),
   liveMonitorPill: document.getElementById('live-monitor-pill'),
   liveMonitorLabel: document.getElementById('live-monitor-label'),
   navUpdatePill: document.getElementById('nav-update-pill'),
@@ -145,7 +150,45 @@ const el = {
   dismissUpdateBtn: document.getElementById('dismiss-update-btn'),
   updateOpenReleaseBtn: document.getElementById('update-open-release-btn'),
   downloadUpdateBtn: document.getElementById('download-update-btn'),
+  syncProgressCard: document.getElementById('sync-progress-card'),
+  syncProgressText: document.getElementById('sync-progress-text'),
+  syncProgressMeta: document.getElementById('sync-progress-meta'),
+  syncProgressFill: document.getElementById('sync-progress-fill'),
+  syncProgressSub: document.getElementById('sync-progress-sub'),
 };
+
+let progressHideTimer = null;
+
+function showSyncProgress({ percent = 0, text = '', meta = '', sub = '', done = false } = {}) {
+  if (!el.syncProgressCard) return;
+  if (progressHideTimer) {
+    clearTimeout(progressHideTimer);
+    progressHideTimer = null;
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  el.syncProgressCard.classList.remove('hidden');
+  el.syncProgressCard.classList.toggle('is-done', Boolean(done));
+  el.syncProgressCard.setAttribute('aria-valuenow', String(pct));
+  el.syncProgressText.textContent = text || '正在同步...';
+  el.syncProgressMeta.textContent = meta || `${pct}%`;
+  el.syncProgressFill.style.width = `${pct}%`;
+  el.syncProgressSub.textContent = sub || '';
+}
+
+function hideSyncProgress(delayMs = 0) {
+  if (!el.syncProgressCard) return;
+  if (progressHideTimer) clearTimeout(progressHideTimer);
+  if (delayMs > 0) {
+    progressHideTimer = setTimeout(() => {
+      progressHideTimer = null;
+      el.syncProgressCard.classList.add('hidden');
+      el.syncProgressCard.classList.remove('is-done');
+    }, delayMs);
+    return;
+  }
+  el.syncProgressCard.classList.add('hidden');
+  el.syncProgressCard.classList.remove('is-done');
+}
 
 function showToast(msg, kind = 'info') {
   if (toastTimer) clearTimeout(toastTimer);
@@ -228,6 +271,7 @@ function setView(viewName) {
   }
   el.viewWorkbench.classList.toggle('active', state.activeView === 'workbench');
   el.viewSettings.classList.toggle('active', state.activeView === 'settings');
+  if (el.navCenterAction) el.navCenterAction.classList.toggle('hidden', state.activeView !== 'workbench');
   el.navWorkbenchTools.classList.toggle('hidden', state.activeView !== 'workbench');
   if (state.activeView === 'settings') {
     setLogModalOpen(false);
@@ -292,6 +336,72 @@ function updateSessionActiveClasses() {
   }
 }
 
+function renderPendingSyncBadges(summary) {
+  state.pendingSyncSummary = summary || null;
+  const total = summary?.totalPending || 0;
+  const agyCount = summary?.antigravityCount || 0;
+  const codexCount = summary?.codexCount || 0;
+
+  if (el.agyPendingBadge) {
+    el.agyPendingBadge.classList.toggle('hidden', agyCount === 0);
+    el.agyPendingBadge.textContent = agyCount > 0 ? `${agyCount} 待同步` : '';
+  }
+  if (el.codexPendingBadge) {
+    el.codexPendingBadge.classList.toggle('hidden', codexCount === 0);
+    el.codexPendingBadge.textContent = codexCount > 0 ? `${codexCount} 待同步` : '';
+  }
+  if (el.syncAllBadge) {
+    el.syncAllBadge.replaceChildren();
+    el.syncAllBtn.classList.toggle('has-pending', total > 0);
+    if (total === 0) {
+      el.syncAllBadge.classList.add('hidden');
+      el.syncAllBtn.title = '一键同步最近所有活跃工作区的最新 handoff 文档（当前均已同步）';
+    } else {
+      el.syncAllBadge.classList.remove('hidden');
+      const totalSpan = document.createElement('span');
+      totalSpan.className = 'sync-stat-total';
+      totalSpan.textContent = `${total} 待同步`;
+      el.syncAllBadge.appendChild(totalSpan);
+
+      const agentParts = [];
+      if (agyCount > 0) {
+        const span = document.createElement('span');
+        span.className = 'sync-stat-agy';
+        span.textContent = `AGY ${agyCount}`;
+        agentParts.push(span);
+      }
+      if (codexCount > 0) {
+        const span = document.createElement('span');
+        span.className = 'sync-stat-codex';
+        span.textContent = `Codex ${codexCount}`;
+        agentParts.push(span);
+      }
+
+      if (agentParts.length > 0) {
+        const dot = document.createElement('span');
+        dot.className = 'sync-stat-sep';
+        dot.textContent = '·';
+        el.syncAllBadge.appendChild(dot);
+
+        agentParts.forEach((node, idx) => {
+          if (idx > 0) {
+            const slash = document.createElement('span');
+            slash.className = 'sync-stat-sep';
+            slash.textContent = '/';
+            el.syncAllBadge.appendChild(slash);
+          }
+          el.syncAllBadge.appendChild(node);
+        });
+      }
+
+      const wsNames = (summary?.workspaces || [])
+        .map(w => `${w.name}(${w.agent === 'both' ? '双端' : w.agent === 'antigravity' ? 'AGY' : 'Codex'})`)
+        .join('、');
+      el.syncAllBtn.title = `一键同步 ${total} 个待同步工作区（Antigravity ${agyCount} · Codex ${codexCount}）：${wsNames}`;
+    }
+  }
+}
+
 function renderSessionColumn(container, sessions, side, query, countEl) {
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -315,8 +425,9 @@ function renderSessionColumn(container, sessions, side, query, countEl) {
     btn.type = 'button';
     btn.dataset.sessionId = s.id;
     const isActive = state.selectedSide === side && state.selectedSession?.id === s.id;
+    const isPending = Boolean(s.needsSync);
     const sideClass = side === 'antigravity' ? 'agy' : 'codex';
-    btn.className = `session-item${isActive ? ` active ${sideClass}` : ''}`;
+    btn.className = `session-item${isActive ? ` active ${sideClass}` : ''}${isPending ? ` needs-sync ${sideClass}-pending` : ''}`;
     btn.addEventListener('click', () => selectSession(side, s));
 
     const title = document.createElement('div');
@@ -338,11 +449,24 @@ function renderSessionColumn(container, sessions, side, query, countEl) {
     sub.textContent = subParts.join(' · ') || '本地会话';
     if (s.workspace) sub.title = s.workspace;
 
+    const rightMeta = document.createElement('span');
+    rightMeta.className = 'session-meta-right';
+    if (isPending) {
+      const pendingTag = document.createElement('span');
+      pendingTag.className = `session-pending-tag ${sideClass}`;
+      pendingTag.textContent = '待同步';
+      pendingTag.title = s.workspaceDirtyCount > 0
+        ? `工作区存在 ${s.workspaceDirtyCount} 个待同步改动文件`
+        : '存在待同步的新会话变更';
+      rightMeta.appendChild(pendingTag);
+    }
+
     const time = document.createElement('span');
     time.className = 'session-time';
     time.textContent = formatTime(s.updatedAt);
 
-    meta.append(sub, time);
+    rightMeta.appendChild(time);
+    meta.append(sub, rightMeta);
     btn.append(title, meta);
     fragment.appendChild(btn);
   }
@@ -707,12 +831,17 @@ async function refreshPreviewAndBridge(seq = state.selectionSeq) {
   }
 }
 
-function computeSessionsSignature(sessions, side) {
+function computeSessionsSignature(sessions, side, summary = state.pendingSyncSummary) {
   if (!Array.isArray(sessions)) return '';
+  const pendingSig = `${summary?.totalPending || 0}:${summary?.antigravityCount || 0}:${summary?.codexCount || 0}`;
   if (side === 'antigravity') {
-    return sessions.map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.filesChanged?.length || 0}`).join('|');
+    return `${pendingSig}||` + sessions
+      .map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.filesChanged?.length || 0}:${s.needsSync ? 1 : 0}`)
+      .join('|');
   }
-  return sessions.map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.gitBranch || ''}`).join('|');
+  return `${pendingSig}||` + sessions
+    .map(s => `${s.id}:${s.updatedAt || 0}:${s.title || ''}:${s.gitBranch || ''}:${s.needsSync ? 1 : 0}`)
+    .join('|');
 }
 
 function computeProjectSignature(detail) {
@@ -911,8 +1040,9 @@ async function loadSessionsForWorkspace(workspace) {
   const res = await api.listRecentSessions({ workspace: workspace || null });
   state.agySessions = res.antigravitySessions || [];
   state.codexSessions = res.codexSessions || [];
-  state.lastAgySig = computeSessionsSignature(state.agySessions, 'antigravity');
-  state.lastCodexSig = computeSessionsSignature(state.codexSessions, 'codex');
+  renderPendingSyncBadges(res.pendingSyncSummary);
+  state.lastAgySig = computeSessionsSignature(state.agySessions, 'antigravity', res.pendingSyncSummary);
+  state.lastCodexSig = computeSessionsSignature(state.codexSessions, 'codex', res.pendingSyncSummary);
   renderStatus(res.env);
   renderSessionColumn(el.agySessionsList, state.agySessions, 'antigravity', state.agySearch, el.agyCount);
   renderSessionColumn(el.codexSessionsList, state.codexSessions, 'codex', state.codexSearch, el.codexCount);
@@ -1058,14 +1188,33 @@ el.toggleFilesBtn.addEventListener('click', () => {
 });
 
 async function runDirectionalSync(targetDirection) {
+  if (state.syncingAll) return;
   state.direction = targetDirection;
   if (!el.ambiguousBar.classList.contains('hidden')) {
     el.ambiguousDirectionSelect.value = targetDirection;
   }
   const payload = buildActiveSyncPayload(targetDirection);
   if (!payload) return;
+
+  const targetWsName = payload.workspace ? (payload.workspace.split(/[/\\]/).pop() || payload.workspace) : '';
+  el.syncAgyToCodexBtn.disabled = true;
+  el.syncCodexToAgyBtn.disabled = true;
+  showSyncProgress({
+    percent: 35,
+    text: `正在同步：${targetWsName}`,
+    meta: '35%',
+    sub: targetDirection === 'antigravity-to-codex' ? 'Antigravity → Codex' : 'Codex → Antigravity',
+  });
+
   try {
     const res = await api.runSync(payload);
+    showSyncProgress({
+      percent: 85,
+      text: `正在刷新状态：${targetWsName}`,
+      meta: '85%',
+      sub: res.skippedDuplicate ? '检测到指纹未变化，已跳过重复写入' : '已生成 handoff.md',
+    });
+
     if (res.skippedDuplicate) {
       showToast('这批改动和会话已经同步过，未重复写入（可在设置中关闭指纹去重）。', 'info');
     } else {
@@ -1081,24 +1230,86 @@ async function runDirectionalSync(targetDirection) {
       state.projectDetailCache.set(cacheKey(payload.workspace), fresh);
       applyProjectDetail(fresh, state.selectedSession);
       await refreshPreviewAndBridge(state.selectionSeq);
+      await loadSessionsForWorkspace(state.activeWorkspace);
     }
+    showSyncProgress({
+      percent: 100,
+      text: `同步完成：${targetWsName}`,
+      meta: '100%',
+      sub: res.skippedDuplicate ? '已是最新状态' : '已写入 .agent-sync/handoff.md',
+      done: true,
+    });
+    hideSyncProgress(650);
   } catch (error) {
+    hideSyncProgress(0);
     showToast(`同步失败：${error.message}`, 'error');
+  } finally {
+    const hasPayload = Boolean(buildActiveSyncPayload());
+    el.syncAgyToCodexBtn.disabled = !hasPayload;
+    el.syncCodexToAgyBtn.disabled = !hasPayload;
   }
 }
 
 el.syncAgyToCodexBtn.addEventListener('click', () => runDirectionalSync('antigravity-to-codex'));
 el.syncCodexToAgyBtn.addEventListener('click', () => runDirectionalSync('codex-to-antigravity'));
 
+function formatAgentBreakdown(byAgent) {
+  const agy = byAgent?.antigravity || 0;
+  const codex = byAgent?.codex || 0;
+  const segments = [];
+  if (agy > 0) segments.push(`AGY ${agy}`);
+  if (codex > 0) segments.push(`Codex ${codex}`);
+  return segments.join(' · ');
+}
+
+function formatSyncProgressStats(p) {
+  const agentDetail = formatAgentBreakdown(p.syncedByAgent);
+  const parts = [`已更新 ${p.syncedCount || 0}${agentDetail ? ` (${agentDetail})` : ''}`];
+  if (p.skippedDuplicateCount > 0) parts.push(`跳过已同步 ${p.skippedDuplicateCount}`);
+  if (p.skippedUnattributedCount > 0) parts.push(`无会话 ${p.skippedUnattributedCount}`);
+  if (p.errorCount > 0) parts.push(`失败 ${p.errorCount}`);
+  return parts.join(' · ');
+}
+
 el.syncAllBtn.addEventListener('click', async () => {
   if (state.syncingAll) return;
   state.syncingAll = true;
   el.syncAllBtn.disabled = true;
+  el.syncAgyToCodexBtn.disabled = true;
+  el.syncCodexToAgyBtn.disabled = true;
   el.syncAllLabel.textContent = '同步中...';
+  showSyncProgress({
+    percent: 5,
+    text: '正在准备一键同步...',
+    meta: '5%',
+    sub: '扫描近期 Antigravity 与 Codex 会话中...',
+  });
+
   try {
     const res = await api.runSyncAll({ limit: 15 });
-    await refreshAllData();
-    const parts = [`更新 ${res.syncedCount} 个`];
+    state.projectDetailCache.clear();
+
+    // Fast targeted refresh instead of re-inspecting every workspace repo on disk
+    await loadSessionsForWorkspace(state.activeWorkspace);
+    const activeWs = state.selectedSession?.workspace || state.projectDetail?.workspace || state.activeWorkspace;
+    if (activeWs) {
+      const fresh = await api.inspectProject(activeWs);
+      state.projectDetailCache.set(cacheKey(activeWs), fresh);
+      applyProjectDetail(fresh, state.selectedSession);
+      await refreshPreviewAndBridge(state.selectionSeq);
+    }
+
+    showSyncProgress({
+      percent: 100,
+      text: '一键同步完成',
+      meta: `${res.totalChecked}/${res.totalChecked} · 100%`,
+      sub: formatSyncProgressStats(res),
+      done: true,
+    });
+    hideSyncProgress(850);
+
+    const agentDetail = formatAgentBreakdown(res.syncedByAgent);
+    const parts = [`更新 ${res.syncedCount} 个${agentDetail ? `（${agentDetail}）` : ''}`];
     if (res.skippedDuplicateCount > 0) parts.push(`跳过已同步 ${res.skippedDuplicateCount} 个`);
     if (res.skippedUnattributedCount > 0) parts.push(`忽略无会话 ${res.skippedUnattributedCount} 个`);
     if (res.errorCount > 0) parts.push(`失败 ${res.errorCount} 个`);
@@ -1107,11 +1318,15 @@ el.syncAllBtn.addEventListener('click', async () => {
       res.errorCount > 0 ? 'error' : (res.syncedCount > 0 ? 'success' : 'info'),
     );
   } catch (error) {
+    hideSyncProgress(0);
     showToast(`一键同步失败：${error.message}`, 'error');
   } finally {
     state.syncingAll = false;
     el.syncAllBtn.disabled = false;
-    el.syncAllLabel.textContent = '一键同步全部';
+    el.syncAllLabel.textContent = '一键同步';
+    const hasPayload = Boolean(buildActiveSyncPayload());
+    el.syncAgyToCodexBtn.disabled = !hasPayload;
+    el.syncCodexToAgyBtn.disabled = !hasPayload;
   }
 });
 
@@ -1233,7 +1448,7 @@ function setUpdateModalOpen(isOpen) {
 }
 
 function renderUpdateStatus() {
-  const curVersion = state.appInfo?.version || '0.7.0';
+  const curVersion = state.appInfo?.version || '0.8.0';
   const info = state.updateInfo;
   const dismissed = state.settings?.dismissedUpdateVersion;
 
@@ -1292,7 +1507,7 @@ async function runUpdateCheck({ notify = false, manual = false } = {}) {
       } else if (res.hasUpdate) {
         setUpdateModalOpen(true);
       } else {
-        showToast(`当前 v${state.appInfo?.version || '0.7.0'} 已是最新版本。`, 'info');
+        showToast(`当前 v${state.appInfo?.version || '0.8.0'} 已是最新版本。`, 'info');
       }
     }
   } catch (error) {
@@ -1404,6 +1619,7 @@ async function runLiveMonitorTick(_trigger = 'interval') {
     state.lastMonitorAt = snap.timestamp || Date.now();
     renderLiveMonitorPill();
     if (snap.env) renderStatus(snap.env);
+    if (snap.pendingSyncSummary) renderPendingSyncBadges(snap.pendingSyncSummary);
 
     // Diff left Antigravity session list without losing scroll position
     if (snap.agySignature !== state.lastAgySig) {
@@ -1536,6 +1752,37 @@ api.onMonitorActivity(() => {
     scheduleLivePoll(320);
   }
 });
+
+if (api.onSyncAllProgress) {
+  api.onSyncAllProgress(progress => {
+    if (!progress || !state.syncingAll) return;
+    const pct = progress.percent ?? 0;
+    if (progress.phase === 'syncing') {
+      el.syncAllLabel.textContent = `同步 ${progress.current}/${progress.total}`;
+      showSyncProgress({
+        percent: pct,
+        text: `正在同步：${progress.workspaceName || ''}`,
+        meta: `${progress.current}/${progress.total} · ${pct}%`,
+        sub: formatSyncProgressStats(progress),
+      });
+    } else if (progress.phase === 'scanning') {
+      showSyncProgress({
+        percent: pct,
+        text: progress.workspaceName || '正在扫描工作区...',
+        meta: `${pct}%`,
+        sub: progress.total > 0 ? `共 ${progress.total} 个近期工作区，即将开始同步` : '读取近期 Codex 与 Antigravity 会话...',
+      });
+    } else if (progress.phase === 'done') {
+      showSyncProgress({
+        percent: 100,
+        text: '一键同步完成',
+        meta: `${progress.total}/${progress.total} · 100%`,
+        sub: formatSyncProgressStats(progress),
+        done: true,
+      });
+    }
+  });
+}
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.settings?.liveMonitorEnabled && state.activeView === 'workbench') {

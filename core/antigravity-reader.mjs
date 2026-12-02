@@ -12,6 +12,19 @@ const EDIT_TOOL_NAMES = new Set([
   'multi_replace_file_content',
 ]);
 
+const MAX_TRANSCRIPT_CACHE_ENTRIES = 120;
+const transcriptParseCache = new Map();
+const hookEventsCache = new Map();
+
+function cloneTranscriptRecord(rec) {
+  return {
+    ...rec,
+    userMessages: [...rec.userMessages],
+    filesChanged: [...rec.filesChanged],
+    commands: [...rec.commands],
+  };
+}
+
 /**
  * Decode a file:// URI (including Windows percent-encoded drive colons) into a local absolute path.
  */
@@ -82,37 +95,49 @@ export function readHookEvents({
   limit = 200,
 } = {}) {
   const eventsPath = path.join(dataDir, 'antigravity-events.jsonl');
-  if (!existsSync(eventsPath)) return [];
+  if (!existsSync(eventsPath)) {
+    hookEventsCache.delete(eventsPath);
+    return [];
+  }
 
-  const matcher = workspace
-    ? buildWorkspaceMatcher(workspace, { includeWorktrees: true, includeSubdirs: true, gitContext })
-    : null;
-
-  let lines = [];
+  let parsedAll;
   try {
-    lines = readFileSync(eventsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+    const stat = statSync(eventsPath);
+    const cached = hookEventsCache.get(eventsPath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      parsedAll = cached.events;
+    } else {
+      const lines = readFileSync(eventsPath, 'utf8').split(/\r?\n/).filter(Boolean);
+      parsedAll = [];
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        try {
+          parsedAll.push(JSON.parse(lines[i]));
+        } catch {
+          // Skip malformed JSONL lines.
+        }
+      }
+      hookEventsCache.set(eventsPath, { mtimeMs: stat.mtimeMs, size: stat.size, events: parsedAll });
+    }
   } catch {
     return [];
   }
 
+  if (!workspace) {
+    return parsedAll.slice(0, limit);
+  }
+
+  const matcher = buildWorkspaceMatcher(workspace, { includeWorktrees: true, includeSubdirs: true, gitContext });
   const events = [];
-  for (let i = lines.length - 1; i >= 0 && events.length < limit; i -= 1) {
-    try {
-      const ev = JSON.parse(lines[i]);
-      if (matcher) {
-        const paths = [
-          ...(Array.isArray(ev.workspacePaths) ? ev.workspacePaths : []),
-          ...(ev.cwd ? [ev.cwd] : []),
-        ].filter(p => typeof p === 'string' && path.isAbsolute(p));
-        const matchesWs = paths.some(p => matcher.matches(p));
-        const matchesFile = Array.isArray(ev.editedFiles)
-          && ev.editedFiles.some(f => typeof f === 'string' && path.isAbsolute(f) && matcher.matches(f));
-        if (!matchesWs && !matchesFile) continue;
-      }
-      events.push(ev);
-    } catch {
-      // Skip malformed JSONL lines.
-    }
+  for (let i = 0; i < parsedAll.length && events.length < limit; i += 1) {
+    const ev = parsedAll[i];
+    const paths = [
+      ...(Array.isArray(ev.workspacePaths) ? ev.workspacePaths : []),
+      ...(ev.cwd ? [ev.cwd] : []),
+    ].filter(p => typeof p === 'string' && path.isAbsolute(p));
+    const matchesWs = paths.some(p => matcher.matches(p));
+    const matchesFile = Array.isArray(ev.editedFiles)
+      && ev.editedFiles.some(f => typeof f === 'string' && path.isAbsolute(f) && matcher.matches(f));
+    if (matchesWs || matchesFile) events.push(ev);
   }
   return events;
 }
@@ -142,6 +167,11 @@ export function parseAntigravityTranscript(transcriptPath, { maxBytes = 2 * 1024
     if (!stat.isFile() || stat.size > maxBytes) return null;
   } catch {
     return null;
+  }
+
+  const cached = transcriptParseCache.get(transcriptPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size && cached.maxBytes === maxBytes) {
+    return cloneTranscriptRecord(cached.value);
   }
 
   const lines = readFileSync(transcriptPath, 'utf8').split(/\r?\n/).filter(Boolean);
@@ -186,7 +216,7 @@ export function parseAntigravityTranscript(transcriptPath, { maxBytes = 2 * 1024
   const conversationId = path.basename(path.dirname(path.dirname(path.dirname(transcriptPath))));
   const title = userMessages[0]?.slice(0, 140) || `Antigravity 会话 ${conversationId.slice(0, 8)}`;
 
-  return {
+  const value = {
     id: conversationId,
     agent: 'antigravity',
     title,
@@ -198,6 +228,19 @@ export function parseAntigravityTranscript(transcriptPath, { maxBytes = 2 * 1024
     commands: commands.slice(-8),
     transcriptPath,
   };
+
+  if (transcriptParseCache.size >= MAX_TRANSCRIPT_CACHE_ENTRIES) {
+    const oldestKey = transcriptParseCache.keys().next().value;
+    if (oldestKey !== undefined) transcriptParseCache.delete(oldestKey);
+  }
+  transcriptParseCache.set(transcriptPath, {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    maxBytes,
+    value,
+  });
+
+  return cloneTranscriptRecord(value);
 }
 
 /**
